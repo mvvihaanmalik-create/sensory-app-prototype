@@ -366,7 +366,7 @@ export default function App() {
                         <motion.div key={flow} className="abs" style={{ inset: 0 }}
                           initial={{ opacity: 0, x: flow === 'confirmed' ? 40 : -40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: flow === 'confirmed' ? -40 : 40 }}
                           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
-                          {flow === 'book' && <BookTable draft={draft} setDraft={setDraft} existing={!!booking} step={bookStep} setStep={setBookStep}
+                          {flow === 'book' && <BookTable mode={activeM} onModes={() => setModesOpen(true)} draft={draft} setDraft={setDraft} existing={!!booking} step={bookStep} setStep={setBookStep}
                             onClose={() => setFlow(booking ? 'confirmed' : null)}
                             onCancelBooking={() => { setBooking(null); setDraft(emptyDraft()); setFlow(null); }}
                             onBooked={(b) => { setBooking(b); setFlow('confirmed'); }} />}
@@ -430,4 +430,3 @@ export default function App() {
     </MotionConfig>
   );
 }
-

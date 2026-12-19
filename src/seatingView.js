@@ -180,5 +180,6 @@ export function createView(host, plan, zone, accent, reduceMotion, onZoom, fallb
     renderer.dispose();
     renderer.forceContextLoss();
   }
-  return { select, zoom, reset, dispose };
+  function paint(colors) { model.paint(colors); draw(); }
+  return { select, paint, zoom, reset, dispose };
 }

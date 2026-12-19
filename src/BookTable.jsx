@@ -1,8 +1,10 @@
 // Book a table, three steps (Figma 884:326 When, 928:341 Where to sit, 929:326 Booking for) and Booking confirmed (884:694).
 // Nothing is picked for you. Each step's button stays faded until that step is complete;
 // tapping it early scrolls to what's missing and nudges it. Earlier choices carry forward and can be edited from later steps.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useAnimationControls } from 'motion/react';
+import { FitSheet, FitSummary } from './TableMatches.jsx';
+import { COMFORT_RULES, recommend, unmet } from './seatingFit.js';
 import { Seating3D, ViewSwitch } from './Seating3D.jsx';
 import { GENTLE, Icon } from './ui.jsx';
 import { paths } from './svgs.js';
@@ -120,14 +122,7 @@ const takenSet = (date, time) => {
   return s;
 };
 
-export const COMFORT = ['Away from speakers', 'Near the exit', 'Step-free access', 'Softer lighting', 'Space for a stroller'];
-const RULES = {
-  'Away from speakers': [(tb) => !tb.speaker, 'close to the speaker'],
-  'Near the exit': [(tb) => tb.exit, 'not near an exit'],
-  'Step-free access': [(tb) => tb.stepFree, 'up a step'],
-  'Softer lighting': [(tb) => !tb.sunny, 'in direct light'],
-  'Space for a stroller': [(tb) => tb.space, 'tight for a stroller'],
-};
+export const COMFORT = Object.keys(COMFORT_RULES);
 
 export const emptyDraft = () => ({ guests: null, date: null, time: null, zone: 'Patio', table: null, comfort: [], note: '', name: 'Nora', phone: '(912) 555-0148', email: 'nora@email.com', remind: true });
 
@@ -346,32 +341,30 @@ function Mark({ m, onGo }) {
   );
 }
 
-function StepWhere({ draft, set, refs, ctl, goStep, view, setView }) {
+function StepWhere({ draft, set, refs, ctl, goStep, view, setView, result, mode, onShowFits, layer, setLayer }) {
   const { guests, date, time, zone, table, comfort } = draft;
   const taken = takenSet(date, time);
   const [hint, setHint] = useState(null);
   const fallback = useCallback(() => {
     setView('2D');
-    setHint('3D is unavailable. You can still pick a table in 2D.');
+    setHint('3D unavailable · Showing 2D');
   }, [setView]);
   const changeView = mode => { setView(mode); setHint(null); };
   const goZone = z => { set({ zone: z }); setHint(null); };
   const sel = table ? findTable(table) : null;
   const stateOf = (tb) => (taken.has(tb.id) ? 'taken' : tb.id === table ? 'mine' : tb.cap < guests ? 'small' : 'free');
-  const fits = (tb) => !taken.has(tb.id) && tb.cap >= guests && comfort.every((c) => !RULES[c] || RULES[c][0](tb));
   const tap = (tb) => {
     const st = stateOf(tb);
     if (st === 'taken') { setHint(`Table ${tb.id} is taken at ${time}.`); return; }
     if (st === 'small') { setHint(`Table ${tb.id} seats ${tb.cap}. You need ${guests} seats.`); return; }
     setHint(null); set({ table: tb.id === table ? null : tb.id });
   };
-  const misses = sel ? comfort.filter((c) => RULES[c] && !RULES[c][0](sel)) : [];
-  const better = sel && misses.length ? ZONE_NAMES.flatMap((z) => ZONES[z].tables.map((tb) => ({ ...tb, zone: z }))).find(fits) : null;
+  const misses = sel ? unmet(sel, comfort) : [];
   const zoneFree = ZONES[zone].tables.filter((tb) => !taken.has(tb.id) && tb.cap >= guests).length;
   const d = DATES[date];
 
   return (
-    <div style={{ padding: '24px 24px 0', display: 'flex', flexDirection: 'column', gap: 28 }}>
+    <div style={{ padding: view === '3D' ? '18px 24px 0' : '14px 24px 0', display: 'flex', flexDirection: 'column', gap: view === '3D' ? 14 : 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <G as="button" r={20} onClick={() => goStep(1)} whileTap={{ scale: 0.96 }} transition={TAP}
           style={{ alignSelf: 'flex-start', height: 40, padding: '0 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -385,10 +378,11 @@ function StepWhere({ draft, set, refs, ctl, goStep, view, setView }) {
       </div>
 
       <motion.div ref={refs.table} animate={ctl.table} style={{ overflowAnchor: 'none' }}>
-        <G r={32} style={{ position: 'relative', height: 460, overflow: 'hidden' }}>
+        <G r={32} style={{ position: 'relative', height: view === '3D' ? 450 : 460, overflow: 'hidden' }}>
           {view === '3D' ? (
             <Seating3D key={zone} plan={ZONES[zone]} zone={zone} table={table} stateOf={stateOf}
-              tap={tap} onGo={goZone} fallback={fallback} hint={hint} />
+              tap={tap} onGo={goZone} fallback={fallback} hint={hint} result={result} layer={layer}
+              setLayer={key => { setLayer(key); setHint(null); }} />
           ) : (
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={zone} className="abs" style={{ inset: 0 }} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.22 }}>
@@ -398,15 +392,16 @@ function StepWhere({ draft, set, refs, ctl, goStep, view, setView }) {
             </AnimatePresence>
           )}
         </G>
-        {sel && sel.zone !== zone && (
-          <button onClick={() => goZone(sel.zone)} style={{ ...t(14, 600), paddingTop: 14 }}>
-            Return to Table {sel.id} · {sel.zone} →
-          </button>
-        )}
-        {view === '2D' && hint && <div role="status" style={{ ...t(14, 500), marginTop: 12 }}>{hint}</div>}
       </motion.div>
+      <FitSummary selected={sel} result={result} mode={mode} hint={view === '2D' ? hint : null}
+        onOpen={() => { setHint(null); onShowFits(); }} />
+      {sel && sel.zone !== zone && (
+        <button onClick={() => goZone(sel.zone)} style={{ ...t(14, 600), minHeight: 44 }}>
+          Return to Table {sel.id} · {sel.zone} →
+        </button>
+      )}
 
-      <div style={{ display: 'flex', gap: 20, marginTop: -8 }}>
+      <div style={{ display: 'flex', gap: 20, margin: '6px 0 12px' }}>
         {[['Available', { background: 'rgba(255,255,255,0.9)', border: '1.5px solid rgba(42,38,80,0.12)' }], ['Your table', { background: '#fff', border: `1.5px solid ${NAVY}` }], ['Taken', { border: '1.5px dashed rgba(42,38,80,0.3)' }]].map(([l, st]) => (
           <div key={l} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <div style={{ width: 16, height: 16, borderRadius: 5, ...st }} />
@@ -426,7 +421,7 @@ function StepWhere({ draft, set, refs, ctl, goStep, view, setView }) {
                 <span style={t(13, 500)}>Up to {sel.cap}</span>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{sel.tags.map((x) => <Pill key={x}>{x}</Pill>)}</div>
-
+              {misses.length > 0 && <p role="status" style={t(14, 500)}>Not confirmed for this table · {misses.join(' · ')}</p>}
             </motion.div>
           ) : (
             <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
@@ -535,10 +530,14 @@ function StepFor({ draft, set, goStep, existing, onCancelBooking }) {
 }
 
 // ---------- The flow ----------
-export default function BookTable({ draft, setDraft, step, setStep, onClose, onBooked, existing, onCancelBooking }) {
+export default function BookTable({ mode, onModes, draft, setDraft, step, setStep, onClose, onBooked, existing, onCancelBooking }) {
   const [scrolled, setScrolled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState('3D');
+  const [layer, setLayer] = useState('fit');
+  const [showFits, setShowFits] = useState(false);
+  const result = useMemo(() => recommend(ZONES, takenSet(draft.date, draft.time), draft, mode.prefs),
+    [draft, mode]);
   const [dir, setDir] = useState(1);
   const scroller = useRef(null);
   const refs = { guests: useRef(null), date: useRef(null), time: useRef(null), table: useRef(null) };
@@ -555,10 +554,10 @@ export default function BookTable({ draft, setDraft, step, setStep, onClose, onB
   });
 
   const go = (n) => { setDir(n > step ? 1 : -1); setStep(n); setScrolled(false); };
-  useEffect(() => { scroller.current?.scrollTo({ top: 0 }); }, [step]);
+  useEffect(() => { scroller.current?.scrollTo({ top: 0 }); setShowFits(false); }, [step]);
 
-  // Leave room for the floating CTA without covering the 3D table summary.
-  const fade = step === 2 && view === '3D'
+  // Keep the table summary clear of the floating CTA in either view.
+  const fade = step === 2
     ? 'linear-gradient(black 830px, transparent 849px)' : undefined;
   const ok1 = draft.guests && draft.date != null && draft.time;
   const ok2 = ok1 && draft.table;
@@ -598,12 +597,28 @@ export default function BookTable({ draft, setDraft, step, setStep, onClose, onB
           onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
           <div style={{ paddingTop: 158, paddingBottom: 140 }}>
             {step === 1 && <StepWhen draft={draft} set={set} refs={refs} ctl={ctl} />}
-            {step === 2 && ok1 && <StepWhere view={view} setView={setView} draft={draft} set={set} refs={refs} ctl={ctl} goStep={go} />}
+            {step === 2 && ok1 && <StepWhere view={view} setView={setView} result={result} mode={mode}
+              layer={layer} setLayer={setLayer} onShowFits={() => setShowFits(true)} draft={draft} set={set} refs={refs} ctl={ctl} goStep={go} />}
             {step === 3 && ok2 && <StepFor draft={draft} set={set} goStep={go} existing={existing} onCancelBooking={onCancelBooking} />}
           </div>
         </motion.div>
       </AnimatePresence>
       <PrimaryCTA top={RESERVE_TOP} label={cta.label} enabled={!!cta.ok} onClick={cta.go} onBlocked={blocked} busy={busy ? cta.label : null} />
+      <AnimatePresence>
+        {step === 2 && showFits && <FitSheet result={result} mode={mode} selected={draft.table}
+          onClose={() => setShowFits(false)}
+          onModes={() => { setShowFits(false); onModes(); }}
+          onEdit={() => {
+            setShowFits(false);
+            if (result.available) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+            else go(1);
+          }}
+          onPick={(tb, zone) => {
+            set({ table: tb.id, zone });
+            setShowFits(false);
+            scroller.current?.scrollTo({ top: 0 });
+          }} />}
+      </AnimatePresence>
     </div>
   );
 }
@@ -703,4 +718,3 @@ export function BookingConfirmed({ booking, onClose, onDone, onChange }) {
     </div>
   );
 }
-

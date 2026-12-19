@@ -238,16 +238,60 @@ export function furnish(plan, zone, accent) {
     meshes[shape] = mesh;
     room.add(mesh);
   }
+  // Paint the chosen layer on the floor in plan coordinates. The camera and
+  // furniture provide perspective and occlusion, including when zoomed in.
+  const canvas = document.createElement('canvas');
+  canvas.width = 784;
+  canvas.height = 920;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(2, 2);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const overlay = new THREE.Mesh(
+    new THREE.PlaneGeometry(392, 460),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
+  );
+  overlay.rotation.x = -Math.PI / 2;
+  overlay.position.set(196, .6, 230);
+  overlay.visible = false;
+  room.add(overlay);
+  let colors = {};
+  let selected;
+  function paint(next) {
+    colors = next;
+    ctx.clearRect(0, 0, 392, 460);
+    overlay.visible = Object.keys(colors).length > 0;
+    for (const tb of plan.tables) {
+      const color = colors[tb.id];
+      if (!color) continue;
+      ctx.save();
+      ctx.translate(tb.x + 14 + tb.w / 2, tb.y + 14 + tb.h / 2);
+      ctx.scale(tb.w / 2 + 39, tb.h / 2 + 46);
+      const gradient = ctx.createRadialGradient(0, 0, .24, 0, 0, 1);
+      gradient.addColorStop(0, color + 'cf');
+      gradient.addColorStop(.53, color + '89');
+      gradient.addColorStop(1, color + '00');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    }
+    texture.needsUpdate = true;
+    select(selected);
+  }
   function select(id) {
+    selected = id;
     for (const [key, index] of tabletops) {
-      meshes.soft.setColorAt(index, new THREE.Color(key === id ? accent : '#deb083'));
+      meshes.soft.setColorAt(index, new THREE.Color(key === id ? accent : colors[key] || '#deb083'));
     }
     meshes.soft.instanceColor.needsUpdate = true;
   }
   function dispose() {
-    room.children.forEach(mesh => mesh.dispose());
+    texture.dispose();
+    overlay.geometry.dispose();
+    overlay.material.dispose();
+    Object.values(meshes).forEach(mesh => mesh.dispose());
     Object.values(geometries).forEach(g => g.dispose());
     material.dispose();
   }
-  return { room, select, dispose };
+  return { room, select, paint, dispose };
 }
