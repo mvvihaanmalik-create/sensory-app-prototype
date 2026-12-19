@@ -151,9 +151,9 @@ export function furnish(plan, zone, accent) {
     tree(367, 40, 35);
     for (const x of [83, 124, 173, 238, 277]) plant(x, 0, 25, 24 + random() * 10);
     if (!garden) {
-      plant(367, 421, 28);
-      plant(368, 372, 24);
-      plant(290, 439, 19);
+      plant(367, 0, 421, 28);
+      plant(368, 0, 372, 24);
+      plant(290, 0, 439, 19);
     }
   } else {
     // Plaster with brick courses, walnut wainscot, mint upholstered banquette.
