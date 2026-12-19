@@ -1,15 +1,16 @@
 // Book a table, three steps (Figma 884:326 When, 928:341 Where to sit, 929:326 Booking for) and Booking confirmed (884:694).
-// Nothing is picked for you. Each step's button stays faded until that step is complete;
-// tapping it early scrolls to what's missing and nudges it. Earlier choices carry forward and can be edited from later steps.
+// A guest chooses a table on the plan or accepts a suggestion before continuing.
+// Earlier choices carry forward and can be edited from later steps.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useAnimationControls } from 'motion/react';
-import { FitSheet, FitSummary } from './TableMatches.jsx';
+import { ComfortSheet, FitSheet, FitSummary } from './TableMatches.jsx';
+import { Ph } from './phosphor.jsx';
 import { COMFORT_RULES, recommend, unmet } from './seatingFit.js';
 import { Seating3D, ViewSwitch } from './Seating3D.jsx';
 import { GENTLE, Icon } from './ui.jsx';
 import { paths } from './svgs.js';
 import { VIcon, SpeakerWaves } from './venueIcons.jsx';
-import { G, CircleBtn, TopBar, Section, Chip, ChipGroup, PrimaryCTA, RESERVE_TOP, InfoList, Pill, NAVY, DIV, TAP, t } from './flow.jsx';
+import { G, CircleBtn, TopBar, Section, Chip, PrimaryCTA, RESERVE_TOP, InfoList, NAVY, DIV, TAP, t } from './flow.jsx';
 import { VENUE } from './Venue.jsx';
 import ticketArt from './assets/ticket/panel.jpg';
 import TicketInteraction, { TicketArtwork } from './TicketInteraction.jsx';
@@ -309,13 +310,7 @@ function Table({ tb, state, onClick }) {
   );
 }
 
-function Mark({ m, onGo }) {
-  if (m.kind === 'tag') {
-    return (
-      <motion.button className="abs nowrap" onClick={() => onGo(m.go)} whileTap={{ scale: 0.95 }}
-        style={{ left: m.x, top: m.y, height: 26, padding: '0 12px', borderRadius: 14, background: 'rgba(255,255,255,0.85)', ...t(12, 500) }}>{m.text}</motion.button>
-    );
-  }
+function Mark({ m }) {
   if (m.kind === 'icon') {
     return (
       <div className="abs" style={{ left: m.x, top: m.y, width: 48, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
@@ -334,14 +329,16 @@ function Mark({ m, onGo }) {
     );
   }
   if (m.kind === 'note') return <span className="abs nowrap" style={{ left: m.x, top: m.y, ...t(12, 400) }}>{m.text}</span>;
+  // Leave the top-left corner free for the shared view switch.
+  const inset = m.y < 66 ? Math.max(0, 134 - m.x) : 0;
   return (
-    <div className="abs" style={{ left: m.x, top: m.y, width: m.w, height: m.h, borderRadius: m.thin ? 8 : 14, background: 'rgba(94,90,126,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div className="abs" style={{ left: m.x + inset, top: m.y, width: m.w - inset, height: m.h, borderRadius: m.thin ? 8 : 14, background: 'rgba(94,90,126,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <span style={t(m.thin ? 11 : 13, 500)}>{m.text}</span>
     </div>
   );
 }
 
-function StepWhere({ draft, set, refs, ctl, goStep, view, setView, result, mode, onShowFits, layer, setLayer }) {
+function StepWhere({ draft, set, refs, ctl, view, setView, result, mode, onShowFits, layer, setLayer }) {
   const { guests, date, time, zone, table, comfort } = draft;
   const taken = takenSet(date, time);
   const [hint, setHint] = useState(null);
@@ -349,6 +346,7 @@ function StepWhere({ draft, set, refs, ctl, goStep, view, setView, result, mode,
     setView('2D');
     setHint('3D unavailable · Showing 2D');
   }, [setView]);
+  useEffect(() => { setHint(null); }, [zone, table, comfort]);
   const changeView = mode => { setView(mode); setHint(null); };
   const goZone = z => { set({ zone: z }); setHint(null); };
   const sel = table ? findTable(table) : null;
@@ -360,83 +358,34 @@ function StepWhere({ draft, set, refs, ctl, goStep, view, setView, result, mode,
     setHint(null); set({ table: tb.id === table ? null : tb.id });
   };
   const misses = sel ? unmet(sel, comfort) : [];
-  const zoneFree = ZONES[zone].tables.filter((tb) => !taken.has(tb.id) && tb.cap >= guests).length;
-  const d = DATES[date];
+  const zoneFree = ZONES[zone].tables.filter(tb => !taken.has(tb.id) && tb.cap >= guests).length;
 
+  // Figma 928:341 · 24 pt gutters, 28 pt between sections, 392 × 460 plan.
   return (
-    <div style={{ padding: view === '3D' ? '18px 24px 0' : '14px 24px 0', display: 'flex', flexDirection: 'column', gap: view === '3D' ? 14 : 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <G as="button" r={20} onClick={() => goStep(1)} whileTap={{ scale: 0.96 }} transition={TAP}
-          style={{ alignSelf: 'flex-start', height: 40, padding: '0 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="nowrap" style={t(14, 500)}>{guests} {guests === 1 ? 'guest' : 'guests'} · {d.short} · {time}</span>
-        </G>
-        <ViewSwitch value={view} onChange={changeView} />
+    <div style={{ padding: '24px 24px 0', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 28 }}>
+      <div className="hscroll" role="group" aria-label="Seating area"
+        style={{ margin: '-6px -24px -40px', padding: '6px 24px 40px', display: 'flex', gap: 8 }}>
+        {ZONE_NAMES.map(z => <Chip key={z} label={z} on={zone === z} onClick={() => goZone(z)} />)}
       </div>
-
-      <div className="hscroll" style={{ margin: '-6px -24px -40px', padding: '6px 24px 40px', display: 'flex', gap: 8 }}>
-        {ZONE_NAMES.map((z) => <Chip key={z} label={z} on={zone === z} onClick={() => goZone(z)} />)}
-      </div>
-
-      <motion.div ref={refs.table} animate={ctl.table} style={{ overflowAnchor: 'none' }}>
-        <G r={32} style={{ position: 'relative', height: view === '3D' ? 450 : 460, overflow: 'hidden' }}>
+      <motion.div ref={refs.table} animate={ctl.table}>
+        <G r={32} style={{ position: 'relative', height: 460, overflow: 'hidden' }}>
+          <ViewSwitch value={view} onChange={changeView} />
           {view === '3D' ? (
             <Seating3D key={zone} plan={ZONES[zone]} zone={zone} table={table} stateOf={stateOf}
-              tap={tap} onGo={goZone} fallback={fallback} hint={hint} result={result} layer={layer}
+              tap={tap} fallback={fallback} hint={hint} result={result} layer={layer}
               setLayer={key => { setLayer(key); setHint(null); }} />
           ) : (
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={zone} className="abs" style={{ inset: 0 }} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.22 }}>
-                {ZONES[zone].marks.map((m, i) => <Mark key={i} m={m} onGo={goZone} />)}
-                {ZONES[zone].tables.map((tb) => <Table key={tb.id} tb={tb} state={stateOf(tb)} onClick={() => tap(tb)} />)}
+                {ZONES[zone].marks.filter(m => m.kind !== 'tag').map((m, i) => <Mark key={i} m={m} />)}
+                {ZONES[zone].tables.map(tb => <Table key={tb.id} tb={tb} state={stateOf(tb)} onClick={() => tap(tb)} />)}
               </motion.div>
             </AnimatePresence>
           )}
         </G>
       </motion.div>
       <FitSummary selected={sel} result={result} mode={mode} hint={view === '2D' ? hint : null}
-        onOpen={() => { setHint(null); onShowFits(); }} />
-      {sel && sel.zone !== zone && (
-        <button onClick={() => goZone(sel.zone)} style={{ ...t(14, 600), minHeight: 44 }}>
-          Return to Table {sel.id} · {sel.zone} →
-        </button>
-      )}
-
-      <div style={{ display: 'flex', gap: 20, margin: '6px 0 12px' }}>
-        {[['Available', { background: 'rgba(255,255,255,0.9)', border: '1.5px solid rgba(42,38,80,0.12)' }], ['Your table', { background: '#fff', border: `1.5px solid ${NAVY}` }], ['Taken', { border: '1.5px dashed rgba(42,38,80,0.3)' }]].map(([l, st]) => (
-          <div key={l} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{ width: 16, height: 16, borderRadius: 5, ...st }} />
-            <span style={t(13, 400)}>{l}</span>
-          </div>
-        ))}
-      </div>
-
-      <G r={28} layout transition={GENTLE} style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14, marginTop: -8 }}>
-        <AnimatePresence mode="popLayout" initial={false}>
-          {sel ? (
-            <motion.div key={sel.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}
-              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <VIcon name="chair" size={24} />
-                <span style={{ ...t(17, 600), flex: '1 0 0' }}>Table {sel.id} · {sel.zone}</span>
-                <span style={t(13, 500)}>Up to {sel.cap}</span>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{sel.tags.map((x) => <Pill key={x}>{x}</Pill>)}</div>
-              {misses.length > 0 && <p role="status" style={t(14, 500)}>Not confirmed for this table · {misses.join(' · ')}</p>}
-            </motion.div>
-          ) : (
-            <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
-              style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <VIcon name="chair" size={24} />
-              <span style={t(15, 500)}>{zoneFree ? zoneFree + (zoneFree === 1 ? ' table available' : ' tables available') : 'No tables here for this party size'}</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-      </G>
-
-      <Section title="Make it comfortable" note="Optional · pick any" gap={14}>
-        <ChipGroup options={COMFORT} value={comfort} onChange={(v) => set({ comfort: v })} />
-      </Section>
+        misses={misses} zoneFree={zoneFree} onOpen={() => { setHint(null); onShowFits(); }} />
     </div>
   );
 }
@@ -535,7 +484,7 @@ export default function BookTable({ mode, onModes, draft, setDraft, step, setSte
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState('3D');
   const [layer, setLayer] = useState('fit');
-  const [showFits, setShowFits] = useState(false);
+  const [sheet, setSheet] = useState(null);
   const result = useMemo(() => recommend(ZONES, takenSet(draft.date, draft.time), draft, mode.prefs),
     [draft, mode]);
   const [dir, setDir] = useState(1);
@@ -554,11 +503,8 @@ export default function BookTable({ mode, onModes, draft, setDraft, step, setSte
   });
 
   const go = (n) => { setDir(n > step ? 1 : -1); setStep(n); setScrolled(false); };
-  useEffect(() => { scroller.current?.scrollTo({ top: 0 }); setShowFits(false); }, [step]);
+  useEffect(() => { scroller.current?.scrollTo({ top: 0 }); setSheet(null); }, [step]);
 
-  // Keep the table summary clear of the floating CTA in either view.
-  const fade = step === 2
-    ? 'linear-gradient(black 830px, transparent 849px)' : undefined;
   const ok1 = draft.guests && draft.date != null && draft.time;
   const ok2 = ok1 && draft.table;
   const blocked = () => {
@@ -577,47 +523,65 @@ export default function BookTable({ mode, onModes, draft, setDraft, step, setSte
     }, 900);
   };
 
+  const seating = step === 2 && !!ok1;
+  const best = result.picks[0];
+  const selectTable = (tb, zone) => {
+    set({ table: tb.id, zone });
+    setSheet(null);
+  };
+  const editRequests = () => result.available ? setSheet('comfort') : go(1);
+  const bookingLabel = seating && [`${draft.guests} ${draft.guests === 1 ? 'guest' : 'guests'}`, DATES[draft.date].short, draft.time].join(' · ');
+  const bookingDetails = seating && (
+    <button onClick={() => go(1)} aria-label={'Edit booking, ' + bookingLabel}
+      style={{ ...t(13, 400), position: 'relative', display: 'flex', alignItems: 'center', gap: 4 }}>
+      <span className="abs" style={{ inset: '-24px -6px -5px' }} />
+      {bookingLabel}
+      <VIcon name="caretDown" size={12} />
+    </button>
+  );
+  const filters = seating && (
+    <CircleBtn label="Comfort requests" onClick={() => setSheet('comfort')}>
+      <Ph n="sliders-horizontal" size={24} fill={NAVY} />
+      {!!draft.comfort.length && <span className="abs" style={{ ...t(12, 600, '#fff'), background: NAVY,
+        top: -2, right: -2, minWidth: 19, lineHeight: '19px', borderRadius: 10 }}>{draft.comfort.length}</span>}
+    </CircleBtn>
+  );
   const cta = step === 1 ? { label: 'Next · Where to sit', ok: ok1, go: () => go(2) }
+    : seating && !draft.table && !best ? { label: result.available ? 'Review requests' : 'Edit booking', ok: true, go: editRequests }
+    : seating && !draft.table && best && result.personal ? { label: 'Choose table ' + best.table.id, ok: true, go: () => selectTable(best.table, best.zone) }
     : step === 2 ? { label: 'Next · Booking for', ok: ok2, go: () => go(3) }
     : { label: 'Confirm booking', ok: ok2, go: confirm };
 
   return (
     <div className="abs" style={{ inset: 0, background: '#f7f5f1' }}>
-      <TopBar title="Book a table" back={step > 1} onClose={() => (step > 1 ? go(step - 1) : onClose())} scrolled={false} />
+      <TopBar title={seating ? VENUE.name : 'Book a table'} sub={seating ? bookingDetails : undefined}
+        right={filters} back={step > 1} onClose={() => (step > 1 ? go(step - 1) : onClose())} scrolled={false} />
       <div className="abs" style={{ left: 0, top: 108, width: 440, zIndex: 19, pointerEvents: 'none' }}>
         <motion.div className="abs" style={{ inset: '-108px 0 -10px', background: 'rgba(247,245,241,0.82)', WebkitBackdropFilter: 'blur(14px)', backdropFilter: 'blur(14px)', borderBottom: `1px solid ${DIV}` }}
           initial={false} animate={{ opacity: scrolled ? 1 : 0 }} transition={{ duration: 0.2 }} />
         <div style={{ position: 'relative' }}><Progress step={step} /></div>
       </div>
-      <AnimatePresence initial={false} custom={dir} mode="popLayout">
+      <AnimatePresence initial={false} custom={dir}>
         <motion.div key={step} ref={scroller} className="scroll" custom={dir}
-          style={{ WebkitMaskImage: fade, maskImage: fade }}
+          style={{ overflowY: seating ? 'hidden' : 'auto' }}
           variants={{ enter: (d) => ({ x: d * 120, opacity: 0 }), center: { x: 0, opacity: 1 }, exit: (d) => ({ x: d * -120, opacity: 0 }) }}
           initial="enter" animate="center" exit="exit" transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
           onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
-          <div style={{ paddingTop: 158, paddingBottom: 140 }}>
+          <div style={{ paddingTop: 158, paddingBottom: seating ? 0 : 140 }}>
             {step === 1 && <StepWhen draft={draft} set={set} refs={refs} ctl={ctl} />}
             {step === 2 && ok1 && <StepWhere view={view} setView={setView} result={result} mode={mode}
-              layer={layer} setLayer={setLayer} onShowFits={() => setShowFits(true)} draft={draft} set={set} refs={refs} ctl={ctl} goStep={go} />}
+              layer={layer} setLayer={setLayer} onShowFits={() => setSheet('tables')} draft={draft} set={set} refs={refs} ctl={ctl} />}
             {step === 3 && ok2 && <StepFor draft={draft} set={set} goStep={go} existing={existing} onCancelBooking={onCancelBooking} />}
           </div>
         </motion.div>
       </AnimatePresence>
       <PrimaryCTA top={RESERVE_TOP} label={cta.label} enabled={!!cta.ok} onClick={cta.go} onBlocked={blocked} busy={busy ? cta.label : null} />
       <AnimatePresence>
-        {step === 2 && showFits && <FitSheet result={result} mode={mode} selected={draft.table}
-          onClose={() => setShowFits(false)}
-          onModes={() => { setShowFits(false); onModes(); }}
-          onEdit={() => {
-            setShowFits(false);
-            if (result.available) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-            else go(1);
-          }}
-          onPick={(tb, zone) => {
-            set({ table: tb.id, zone });
-            setShowFits(false);
-            scroller.current?.scrollTo({ top: 0 });
-          }} />}
+        {seating && sheet === 'tables' && <FitSheet key="tables" result={result} mode={mode}
+          selected={findTable(draft.table)} zone={draft.zone} comfort={draft.comfort} onClose={() => setSheet(null)}
+          onModes={() => { setSheet(null); onModes(); }} onEdit={editRequests} onPick={selectTable} />}
+        {seating && sheet === 'comfort' && <ComfortSheet key="comfort" options={COMFORT} value={draft.comfort}
+          onClose={() => setSheet(null)} onSave={comfort => { set({ comfort }); setSheet(null); }} />}
       </AnimatePresence>
     </div>
   );

@@ -5,7 +5,7 @@ const home = { angle: -.36, pitch: .84, zoom: 1, x: 196, z: 230 };
 const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
 const center = tb => ({ x: tb.x + 14 + tb.w / 2, z: tb.y + 14 + tb.h / 2 });
 
-export function createView(host, plan, zone, accent, reduceMotion, onZoom, fallback) {
+export function createView(host, plan, zone, accent, reduceMotion, onCamera, fallback) {
   const canvas = host.querySelector('canvas');
   const width = host.clientWidth, height = host.clientHeight;
   const context = canvas.getContext('webgl2', { antialias: true, alpha: true });
@@ -33,7 +33,7 @@ export function createView(host, plan, zone, accent, reduceMotion, onZoom, fallb
     el, point: new THREE.Vector3(...el.dataset.point.split(',').map(Number))
   }));
   const projected = new THREE.Vector3();
-  let pose = { ...home }, frame, lastZoom;
+  let pose = { ...home }, frame, lastZoom, lastMoved;
   function draw() {
     const { x, z, angle, pitch, zoom } = pose;
     const a = Math.abs(Math.sin(angle)), b = Math.abs(Math.cos(angle));
@@ -53,7 +53,12 @@ export function createView(host, plan, zone, accent, reduceMotion, onZoom, fallb
       el.style.visibility = left < 10 || top < 12 || left > width - 10 || top > height - 12 ? 'hidden' : '';
     }
     const zoomed = zoom > 1.01;
-    if (zoomed !== lastZoom) { onZoom(zoomed); lastZoom = zoomed; }
+    const moved = zoomed || Math.abs(pitch - home.pitch) > .001 || Math.cos(angle - home.angle) < .99999;
+    if (zoomed !== lastZoom || moved !== lastMoved) {
+      onCamera({ zoomed, moved });
+      lastZoom = zoomed;
+      lastMoved = moved;
+    }
   }
 
   function move(change, animate = false) {
