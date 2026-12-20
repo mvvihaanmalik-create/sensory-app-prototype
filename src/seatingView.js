@@ -50,7 +50,8 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
       projected.copy(point).project(camera);
       const left = (projected.x + 1) * width / 2, top = (1 - projected.y) * height / 2;
       el.style.transform = 'translate(' + left + 'px,' + top + 'px) translate(-50%,-50%)';
-      el.style.visibility = left < 10 || top < 12 || left > width - 10 || top > height - 12 ? 'hidden' : '';
+      // Keep the full target, including its sensory badge, inside the viewport.
+      el.style.visibility = left < 26 || top < 29 || left > width - 33 || top > height - 26 ? 'hidden' : '';
     }
     const zoomed = zoom > 1.01;
     const moved = zoomed || Math.abs(pitch - home.pitch) > .001 || Math.cos(angle - home.angle) < .99999;

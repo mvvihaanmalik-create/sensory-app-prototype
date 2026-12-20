@@ -3,25 +3,26 @@ import { motion, MotionConfigContext, useReducedMotion } from 'motion/react';
 import { G, NAVY, TAP, t } from './flow.jsx';
 import { Ph } from './phosphor.jsx';
 import { profile } from './seatingFit.js';
-import { LayerRail, LayerKey } from './TableMatches.jsx';
+import { LayerRail, LayerKey, PlanTrack, PlanThumb } from './TableMatches.jsx';
 import { VIcon } from './venueIcons.jsx';
 
 export function ViewSwitch({ value, onChange }) {
   return (
-    <G r={26} role="group" aria-label="Floor plan view" style={{ position: 'absolute', left: 14, top: 14, zIndex: 2, display: 'flex', padding: 3, height: 52 }}>
+    <PlanTrack side="left" label="Floor plan view">
       {['2D', '3D'].map(mode => (
         <motion.button key={mode} aria-pressed={mode === value} onClick={() => onChange(mode)}
           whileTap={{ scale: .95 }} transition={TAP}
-          style={{ ...t(14, mode === value ? 600 : 500), position: 'relative', width: 48, height: 44, borderRadius: 22 }}>
-          {mode === value && <motion.span layoutId="seating-view" className="abs" transition={TAP}
-            style={{ inset: 0, borderRadius: 22, background: '#fff', boxShadow: '0 3px 10px rgba(42,38,80,.13)' }} />}
+          style={{ ...t(14, mode === value ? 600 : 500), position: 'relative', width: 48, height: 44, borderRadius: 22, translate: 'none' }}>
+          {mode === value && <PlanThumb id="seating-view" />}
           <span style={{ position: 'relative' }}>{mode}</span>
         </motion.button>
       ))}
-    </G>
+    </PlanTrack>
   );
 }
 
+// Soften the edge of the cutaway on zoom, without fading table labels.
+const viewportMask = 'linear-gradient(transparent, #000 15px, #000 calc(100% - 15px), transparent)';
 const centered = { display: 'flex', alignItems: 'center', justifyContent: 'center' };
 const pin = { ...centered, position: 'absolute', left: 0, top: 0, width: 44, height: 44, borderRadius: 22 };
 const control = { ...centered, width: 44, height: 44, borderRadius: 22 };
@@ -75,10 +76,11 @@ export function Seating3D({ plan, zone, table, stateOf, tap, fallback, hint, lay
       <LayerRail layer={layer} onChange={setLayer} />
       <div ref={host} className="abs" role="group" tabIndex={0}
         aria-label={zone + ' seating. Arrow keys rotate or pan, plus and minus zoom, Home resets.'}
-        style={{ inset: '62px 0 60px', touchAction: 'none', cursor: 'grab', overflow: 'hidden',
+        style={{ inset: '78px 0 68px', touchAction: 'none', cursor: 'grab', overflow: 'hidden',
           userSelect: 'none', opacity: ready ? 1 : 0 }}>
         <canvas aria-hidden="true" style={{ width: '100%', height: '100%', display: 'block',
-          filter: 'drop-shadow(0 12px 10px rgba(42,38,80,.15))' }} />
+          maskImage: viewportMask, WebkitMaskImage: viewportMask,
+          filter: 'drop-shadow(0 8px 9px rgba(42,38,80,.14))' }} />
         {plan.marks.filter(m => m.kind === 'icon').map(m => (
           <div key={m.icon} data-point={[m.x + 24, 44, m.y + 24]}
             style={{ ...pin, pointerEvents: 'none', flexDirection: 'column', gap: 2,
@@ -118,7 +120,7 @@ export function Seating3D({ plan, zone, table, stateOf, tap, fallback, hint, lay
         })}
       </div>
       {!ready && <span role="status" className="abs" style={{ ...centered, ...t(14, 500), inset: 0, pointerEvents: 'none' }}>Loading {zone}…</span>}
-      <div className="abs" style={{ bottom: 14, left: 20, right: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
+      <div className="abs" style={{ bottom: 16, left: 20, right: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
         <span role="status" style={{ ...t(14, 500), flex: 1 }}>
           {hint || (sense ? <LayerKey values={Object.values(markers)} layer={layer} />
             : zoomed ? 'Drag to pan' : 'Drag to rotate')}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ChipGroup, DIV, G, NAVY, Pill, PrimaryCTA, TAP, t } from './flow.jsx';
-import { GENTLE, Glass, NAVY as INK } from './ui.jsx';
+import { Glass, NAVY as INK } from './ui.jsx';
 import { Ph } from './phosphor.jsx';
 import { modeLabel } from './Modes.jsx';
 import { SheetFrame, CloseX } from './sheets.jsx';
@@ -10,25 +10,40 @@ import { LAYERS, profile, unmet } from './seatingFit.js';
 const row = { display: 'flex', alignItems: 'center' };
 const ellipsis = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
 
+// Both halves use the same track, 44 pt targets and 4 pt thumb inset.
+export function PlanTrack({ side, label, children }) {
+  return (
+    <Glass radius={26} angle="109.3deg" role="group" aria-label={label}
+      style={{ top: 16, [side]: 16, height: 52, border: 0, zIndex: 2,
+        background: 'rgba(94,90,126,.08)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.9), 0 3px 10px rgba(42,38,80,.06)' }}
+      contentStyle={{ padding: 4, gap: 2 }}>
+      {children}
+    </Glass>
+  );
+}
+
+export function PlanThumb({ id }) {
+  return <motion.span layoutId={id} className="abs" transition={TAP}
+    style={{ inset: 1, borderRadius: 21, background: '#fff', boxShadow: '0 1px 4px rgba(42,38,80,.12)' }} />;
+}
+
 // Horizontal version of the map's glass sense switcher (Figma 1306:7007).
 export function LayerRail({ layer, onChange }) {
   return (
-    <Glass radius={28} angle="109.3deg" role="group" aria-label="Table overlays"
-      style={{ top: 14, right: 14, height: 52, zIndex: 2 }} contentStyle={{ padding: 3, gap: 2 }}>
+    <PlanTrack side="right" label="Table overlays">
       {LAYERS.map(({ key, icon, name, label }) => {
         const on = layer === key;
         return (
           <motion.button key={key} title={name || label} aria-label={(name || label) + ' layer'} aria-pressed={on}
             onClick={() => onChange(on ? null : key)} whileTap={{ scale: .96 }} transition={TAP}
-            style={{ ...row, width: on ? 92 : 44, justifyContent: 'center', gap: 5, position: 'relative', height: 44, borderRadius: 24 }}>
-            {on && <motion.span layoutId="seating-sense" transition={GENTLE} className="abs"
-              style={{ inset: 0, borderRadius: 24, background: 'rgba(255,255,255,.85)', boxShadow: '0 2px 8px rgba(42,38,80,.06)' }} />}
+            style={{ ...row, width: on ? 92 : 44, translate: 'none', justifyContent: 'center', gap: 5, position: 'relative', height: 44, borderRadius: 24 }}>
+            {on && <PlanThumb id="seating-sense" />}
             <Ph n={icon} size={22} fill={on ? INK : NAVY} style={{ position: 'relative' }} />
             {on && <span className="nowrap" style={t(13, 600, INK, { position: 'relative' })}>{label}</span>}
           </motion.button>
         );
       })}
-    </Glass>
+    </PlanTrack>
   );
 }
 
