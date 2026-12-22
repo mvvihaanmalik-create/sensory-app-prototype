@@ -3,9 +3,9 @@
 // Earlier choices carry forward and can be edited from later steps.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useAnimationControls } from 'motion/react';
-import { ComfortSheet, FitSheet, FitSummary } from './TableMatches.jsx';
+import { ComfortSheet, FitSheet, FitSummary, LayerKey, LayerRail, TableOptions } from './TableMatches.jsx';
 import { Ph } from './phosphor.jsx';
-import { COMFORT_RULES, recommend, unmet } from './seatingFit.js';
+import { COMFORT_RULES, recommend, markersFor, tableDetail } from './seatingFit.js';
 import { Seating3D, ViewSwitch } from './Seating3D.jsx';
 import { GENTLE, Icon } from './ui.jsx';
 import { paths } from './svgs.js';
@@ -18,110 +18,9 @@ import { CAROUSEL } from './venueFinalPhotos.js';
 import greyArt from './assets/ticket/grey-hd.png';
 import willowArt from './assets/ticket/willow-hd.png';
 
-// ---------- Data ----------
-const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const TODAY = new Date(2026, 10, 8); // Sun Nov 8
-export const DATES = Array.from({ length: 30 }, (_, i) => {
-  const d = new Date(TODAY); d.setDate(TODAY.getDate() + i);
-  const dow = DOW[d.getDay()];
-  const mon = d.toLocaleString('en-US', { month: 'short' });
-  return {
-    i, dow, num: d.getDate(), month: d.toLocaleString('en-US', { month: 'long' }),
-    label: i === 0 ? 'Today' : dow,
-    short: i === 0 ? 'Today' : `${dow} ${mon} ${d.getDate()}`,
-    long: `${i === 0 ? 'Today, ' : ''}${dow} ${mon} ${d.getDate()}`,
-  };
-});
-const MONTHS = [...new Set(DATES.map((d) => d.month))];
-
-export const TIMES = ['5:00 PM', '5:30 PM', '6:00 PM', '6:30 PM', '7:00 PM', '7:30 PM', '8:00 PM', '8:30 PM', '9:00 PM'];
-// Typical crowd per slot. null = no table (closed or fully booked).
-const CROWD = {
-  Sun: ['Relaxed', 'Relaxed', 'Buzzing', 'Busy', 'Busy', 'Buzzing', 'Relaxed', 'Almost empty', null],
-  Wk: ['Almost empty', 'Relaxed', 'Relaxed', 'Buzzing', 'Buzzing', 'Relaxed', 'Relaxed', 'Almost empty', null],
-  Fri: ['Buzzing', 'Busy', 'Busy', 'Packed', null, 'Busy', 'Buzzing', 'Relaxed', 'Relaxed'],
-  Sat: ['Busy', 'Busy', 'Packed', null, 'Packed', 'Busy', 'Buzzing', 'Relaxed', 'Relaxed'],
-};
-export function slotsFor(dateIdx, guests) {
-  if (dateIdx == null) return TIMES.map((time) => ({ time, crowd: null, ok: false }));
-  const row = CROWD[DATES[dateIdx].dow] || CROWD.Wk;
-  return TIMES.map((time, i) => {
-    let crowd = row[i];
-    if (crowd && guests >= 6 && (crowd === 'Busy' || crowd === 'Packed')) crowd = null; // no big tables at peak
-    return { time, crowd, ok: !!crowd };
-  });
-}
-
-// Floor plans. Positions are inside the 392 x 460 plan card. Patio matches the Figma frame.
-const T = (id, x, y, w, h, top, bottom, tags, f = {}) => ({ id, x, y, w, h, top, bottom, cap: top + bottom, tags, ...f });
-export const ZONES = {
-  Patio: {
-    tables: [
-      T(1, 16, 96, 70, 56, 1, 1, ['Sound · Easy to talk', 'Light · Shaded', 'Temp · Mild'], { stepFree: true }),
-      T(2, 127, 96, 110, 56, 2, 2, ['Sound · Easy to talk', 'Light · Natural', 'Temp · Mild'], { sunny: true, stepFree: true, space: true }),
-      T(3, 278, 96, 70, 56, 1, 1, ['Sound · Easy to talk', 'Light · Natural', 'Temp · Mild'], { sunny: true, ac: true }),
-      T(4, 16, 222, 110, 60, 2, 2, ['Sound · Easy to talk', 'Light · Shaded', 'Temp · Mild, away from AC', 'Far from speaker'], { stepFree: true, space: true }),
-      T(5, 196, 222, 150, 60, 2, 2, ['Sound · Lively', 'Light · Natural', 'Temp · Mild'], { speaker: true, sunny: true, space: true, stepFree: true }),
-      T(6, 16, 348, 70, 56, 1, 1, ['Sound · Easy to talk', 'Light · Shaded', 'Temp · Mild'], { exit: true, stepFree: true }),
-      T(7, 150, 348, 70, 56, 1, 1, ['Sound · Lively', 'Light · Shaded', 'Temp · Mild'], { speaker: true, exit: true }),
-    ],
-    marks: [
-      { kind: 'tag', x: 20, y: 28, text: 'Garden pond this way →', go: 'Garden pond' },
-      { kind: 'icon', x: 300, y: 16, icon: 'ac', label: 'AC vent' },
-      { kind: 'icon', x: 296, y: 354, icon: 'speakerHigh', label: 'Speaker' },
-    ],
-  },
-  'Garden pond': {
-    tables: [
-      T(8, 16, 70, 70, 56, 1, 1, ['Sound · Easy to talk', 'Light · Shaded', 'Temp · Mild'], { stepFree: false }),
-      T(9, 294, 70, 70, 56, 1, 1, ['Sound · Easy to talk', 'Light · Shaded', 'Temp · Mild'], {}),
-      T(10, 16, 316, 110, 60, 2, 2, ['Sound · Easy to talk', 'Light · Shaded', 'Temp · Mild'], { space: true }),
-      T(11, 236, 316, 110, 60, 2, 2, ['Sound · Easy to talk', 'Light · Natural', 'Temp · Mild'], { sunny: true, space: true }),
-    ],
-    marks: [
-      { kind: 'pond', x: 106, y: 150, w: 180, h: 120 },
-    ],
-  },
-  Indoor: {
-    tables: [
-      T(12, 16, 120, 70, 56, 1, 1, ['Sound · Lively', 'Light · Natural', 'Temp · Mild'], { speaker: true, ac: true, stepFree: true }),
-      T(13, 150, 120, 70, 56, 1, 1, ['Sound · Lively', 'Light · Natural', 'Temp · Mild'], { ac: true, stepFree: true }),
-      T(14, 16, 240, 110, 60, 2, 2, ['Sound · Easy to talk', 'Light · Shaded', 'Temp · Mild'], { soft: true, stepFree: true, space: true }),
-      T(15, 196, 240, 150, 60, 2, 2, ['Sound · Easy to talk', 'Light · Shaded', 'Temp · Mild'], { soft: true, stepFree: true, space: true }),
-      T(16, 16, 360, 70, 56, 1, 1, ['Sound · Easy to talk', 'Light · Natural', 'Temp · Mild'], { exit: true, stepFree: true }),
-      T(17, 150, 360, 70, 56, 1, 1, ['Sound · Easy to talk', 'Light · Shaded', 'Temp · Mild'], { exit: true, soft: true, stepFree: true }),
-    ],
-    marks: [
-      { kind: 'block', x: 20, y: 20, w: 260, h: 40, text: '' },
-      { kind: 'icon', x: 300, y: 16, icon: 'ac', label: 'AC vent' },
-      { kind: 'icon', x: 300, y: 112, icon: 'speakerHigh', label: 'Speaker' },
-      { kind: 'icon', x: 300, y: 368, icon: 'arrowUpRight', label: '' },
-    ],
-  },
-  Bar: {
-    tables: [
-      T(18, 16, 96, 98, 44, 2, 0, ['Sound · Lively', 'Light · Natural', 'Temp · Mild'], { ac: true, sunny: true, bar: true }),
-      T(19, 147, 96, 98, 44, 2, 0, ['Sound · Lively', 'Light · Natural', 'Temp · Mild'], { ac: true, sunny: true, bar: true }),
-      T(20, 278, 96, 98, 44, 2, 0, ['Sound · Lively', 'Light · Natural', 'Temp · Mild'], { speaker: true, sunny: true, bar: true }),
-      T(21, 16, 300, 98, 44, 0, 2, ['Sound · Easy to talk', 'Light · Natural', 'Temp · Mild'], { bar: true, exit: true }),
-      T(22, 147, 300, 98, 44, 0, 2, ['Sound · Easy to talk', 'Light · Natural', 'Temp · Mild'], { bar: true }),
-      T(23, 278, 300, 98, 44, 0, 2, ['Sound · Easy to talk', 'Light · Natural', 'Temp · Mild'], { bar: true }),
-    ],
-    marks: [
-      { kind: 'block', x: 20, y: 196, w: 352, h: 48, text: '' },
-      { kind: 'block', x: 20, y: 404, w: 352, h: 24, text: '', thin: true },
-    ],
-  },
-};
-const ZONE_NAMES = Object.keys(ZONES);
-export const findTable = (id) => { for (const z of ZONE_NAMES) { const tb = ZONES[z].tables.find((x) => x.id === id); if (tb) return { ...tb, zone: z }; } return null; };
-const takenSet = (date, time) => {
-  if (date == null || !time) return new Set();
-  const k = (date * 3 + TIMES.indexOf(time) * 2 + 1) % 4;
-  const s = new Set();
-  ZONE_NAMES.forEach((z) => ZONES[z].tables.forEach((tb, i) => { if ((i + k) % 4 === 0) s.add(tb.id); }));
-  return s;
-};
+import { DATES, TIMES, MONTHS, ZONES, ZONE_NAMES, MAX_GUESTS, slotsFor, findTable, takenSet,
+  validSlot, validSelection, tableState } from './seatingData.js';
+export { DATES, TIMES, ZONES, findTable, slotsFor };
 
 export const COMFORT = Object.keys(COMFORT_RULES);
 
@@ -162,7 +61,10 @@ function StepWhen({ draft, set, refs, ctl }) {
   const { guests, date, time } = draft;
   const slots = slotsFor(date, guests || 2);
   const strip = useRef(null);
-  const [month, setMonth] = useState(MONTHS[0]);
+  const [month, setMonth] = useState(DATES[date]?.month ?? MONTHS[0]);
+  useEffect(() => {
+    if (strip.current && date != null) strip.current.scrollLeft = Math.max(0, date * 88 - 88);
+  }, [date]);
   const [menu, setMenu] = useState(false);
   const changeGuests = (n) => {
     const s = slotsFor(date, n);
@@ -187,7 +89,7 @@ function StepWhen({ draft, set, refs, ctl }) {
   return (
     <div style={{ padding: '32px 24px 0', display: 'flex', flexDirection: 'column', gap: 44 }}>
       <motion.div ref={refs.guests} animate={ctl.guests}>
-        <Section icon="user" title="Guests">
+        <Section icon="user" title="Guests" note={'Up to ' + MAX_GUESTS + ' per table'}>
           <G r={30} style={{ padding: '8px 6px 8px 20px', display: 'flex', alignItems: 'center' }}>
             <span style={{ ...t(15, 500), flex: '1 0 0' }}>Party size</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
@@ -202,8 +104,8 @@ function StepWhen({ draft, set, refs, ctl }) {
                 </AnimatePresence>
               </div>
               <motion.button aria-label="More guests" className="gl-solid" whileTap={{ scale: 0.9 }} transition={TAP}
-                onClick={() => changeGuests(Math.min(12, (guests || 0) + 1))}
-                style={{ width: 48, height: 48, borderRadius: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', border: 0 }}>
+                disabled={guests >= MAX_GUESTS} onClick={() => changeGuests((guests || 0) + 1)}
+                style={{ opacity: guests >= MAX_GUESTS ? .4 : 1, width: 48, height: 48, borderRadius: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', border: 0 }}>
                 <VIcon name="plus20" size={20} />
               </motion.button>
             </div>
@@ -278,10 +180,11 @@ function StepWhen({ draft, set, refs, ctl }) {
 }
 
 // ---------- Step 2 · Where to sit ----------
-function Table({ tb, state, onClick }) {
+function Table({ tb, state, marker, onClick }) {
   // state: free | taken | mine | small
   const taken = state === 'taken', mine = state === 'mine', small = state === 'small';
   const W = tb.w + 28, Hh = tb.h + 28;
+  const info = taken ? 'Taken' : small ? 'Seats ' + tb.cap : state === 'filtered' ? 'Filtered' : '';
   const chairs = (n, y) => Array.from({ length: n }, (_, j) => {
     const cx = 14 + (tb.w * (2 * j + 1)) / (2 * n);
     return (
@@ -291,10 +194,10 @@ function Table({ tb, state, onClick }) {
     );
   });
   return (
-    <motion.button className="abs" onClick={onClick} aria-pressed={mine} aria-label={`Table ${tb.id}${taken ? ', taken' : ''}`}
+    <motion.button className="abs" onClick={onClick} aria-pressed={mine} aria-label={['Table ' + tb.id, info || 'Seats ' + tb.cap, tableDetail(tb), tableDetail(tb, 'temp'), marker?.label === 'Suggested' && 'Suggested'].filter(Boolean).join(', ')}
       whileTap={!taken ? { scale: 0.94 } : undefined} transition={TAP}
-      initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: small ? 0.4 : 1, scale: 1 }}
-      style={{ left: tb.x, top: tb.y, width: W, height: Hh, cursor: taken ? 'default' : 'pointer' }}>
+      initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: small ? 0.8 : 1, scale: 1 }}
+      style={{ left: tb.x, top: tb.y * .78 + 47, width: W, height: Hh }}>
       {chairs(tb.top, 0)}
       {chairs(tb.bottom, Hh - 10)}
       <motion.div className="abs" initial={false}
@@ -302,9 +205,13 @@ function Table({ tb, state, onClick }) {
         transition={GENTLE}
         style={{ left: 14, top: 14, width: tb.w, height: tb.h, borderRadius: tb.bar ? 22 : 14, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
           border: mine ? `2px solid ${NAVY}` : taken ? '1.5px dashed rgba(42,38,80,0.25)' : '1px solid #fff',
-          boxShadow: mine ? '0 6px 16px rgba(42,38,80,0.14)' : 'none' }}>
-        <span style={t(15, mine ? 600 : 500, taken ? 'rgba(94,90,126,0.55)' : NAVY, { lineHeight: '18px' })}>{tb.id}</span>
-        {taken && <span style={t(11, 500, 'rgba(94,90,126,0.6)', { lineHeight: '13px' })}>Taken</span>}
+          boxShadow: marker ? '0 0 0 2px ' + marker.color : mine ? '0 6px 16px rgba(42,38,80,0.14)' : 'none' }}>
+        <span style={t(15, mine ? 600 : 500, NAVY, { lineHeight: '18px' })}>{tb.id}</span>
+        {info && <span style={t(12, 500)}>{info}</span>}
+        {(mine || marker) && <span className="abs" style={{ top: -9, right: -9, width: 24, height: 24, borderRadius: 12, background: '#fff',
+          border: '1.5px solid ' + (marker?.color || NAVY), display: 'grid', placeItems: 'center' }}>
+          <Ph n={mine ? 'check-circle' : marker.icon} size={15} fill={NAVY} />
+        </span>}
       </motion.div>
     </motion.button>
   );
@@ -312,53 +219,59 @@ function Table({ tb, state, onClick }) {
 
 function Mark({ m }) {
   if (m.kind === 'icon') {
+    const vent = m.icon === 'ac';
     return (
-      <div className="abs" style={{ left: m.x, top: m.y, width: 48, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-        <div style={{ width: 48, height: 48, borderRadius: 24, background: 'rgba(255,255,255,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          {m.icon === 'speakerHigh' ? <SpeakerWaves size={26} /> : <VIcon name={m.icon} size={m.icon === 'arrowUpRight' ? 22 : 26} />}
-        </div>
-        <span className="nowrap" style={t(12, 500)}>{m.label}</span>
+      <div className="abs" style={{ right: 20, top: vent ? 80 : m.y * .78 + 62,
+        display: 'flex', flexDirection: vent ? 'row' : 'column', alignItems: 'center', gap: 4,
+        background: 'rgba(255,255,255,.88)', padding: '5px 9px', borderRadius: 18 }}>
+        {m.icon === 'speakerHigh' ? <SpeakerWaves size={20} /> : <VIcon name={m.icon} size={20} />}
+        <span className="nowrap" style={t(12, 500)}>{m.label || 'Exit'}</span>
       </div>
     );
   }
   if (m.kind === 'pond') {
     return (
-      <div className="abs" style={{ left: m.x, top: m.y, width: m.w, height: m.h, borderRadius: '50%', background: 'radial-gradient(circle at 40% 35%, rgba(255,255,255,0.7), rgba(94,90,126,0.1))', border: '1.5px solid rgba(255,255,255,0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div className="abs" style={{ left: m.x, top: m.y * .78 + 70, width: m.w, height: m.h * .78, borderRadius: '50%', background: 'radial-gradient(circle at 40% 35%, rgba(255,255,255,0.7), rgba(94,90,126,0.1))', border: '1.5px solid rgba(255,255,255,0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <span style={t(13, 500)}>Garden pond</span>
       </div>
     );
   }
   if (m.kind === 'note') return <span className="abs nowrap" style={{ left: m.x, top: m.y, ...t(12, 400) }}>{m.text}</span>;
-  // Leave the top-left corner free for the shared view switch.
-  const inset = m.y < 66 ? Math.max(0, 134 - m.x) : 0;
   return (
-    <div className="abs" style={{ left: m.x + inset, top: m.y, width: m.w - inset, height: m.h, borderRadius: m.thin ? 8 : 14, background: 'rgba(94,90,126,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div className="abs" style={{ left: m.x, top: m.y * .78 + 57, width: m.w, height: m.h * .78, borderRadius: m.thin ? 8 : 14, background: 'rgba(94,90,126,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <span style={t(m.thin ? 11 : 13, 500)}>{m.text}</span>
     </div>
   );
 }
 
-function StepWhere({ draft, set, refs, ctl, view, setView, result, mode, onShowFits, layer, setLayer }) {
-  const { guests, date, time, zone, table, comfort } = draft;
+function StepWhere({ draft, set, refs, ctl, view, setView, result, mode, onShowFits, onOptions, layer, setLayer }) {
+  const { date, time, zone, table, comfort } = draft;
   const taken = takenSet(date, time);
   const [hint, setHint] = useState(null);
+  // Retain the current room's camera on a quick 2D comparison. Release it
+  // on a room change, a rendering failure or when leaving the seating step.
+  const [loadedRoom, setLoadedRoom] = useState(view === '3D' ? zone : null);
   const fallback = useCallback(() => {
+    setLoadedRoom(null);
     setView('2D');
     setHint('3D unavailable · Showing 2D');
   }, [setView]);
   useEffect(() => { setHint(null); }, [zone, table, comfort]);
+  useEffect(() => {
+    setLoadedRoom(view === '3D' ? zone : previous => previous === zone ? previous : null);
+  }, [view, zone]);
   const changeView = mode => { setView(mode); setHint(null); };
   const goZone = z => { set({ zone: z }); setHint(null); };
   const sel = table ? findTable(table) : null;
-  const stateOf = (tb) => (taken.has(tb.id) ? 'taken' : tb.id === table ? 'mine' : tb.cap < guests ? 'small' : 'free');
-  const tap = (tb) => {
-    const st = stateOf(tb);
-    if (st === 'taken') { setHint(`Table ${tb.id} is taken at ${time}.`); return; }
-    if (st === 'small') { setHint(`Table ${tb.id} seats ${tb.cap}. You need ${guests} seats.`); return; }
-    setHint(null); set({ table: tb.id === table ? null : tb.id });
+  const stateOf = tb => tableState(tb, taken, draft);
+  const tap = tb => {
+    const state = stateOf(tb);
+    if (state !== 'free' && state !== 'mine') return onOptions(findTable(tb.id));
+    setHint(null);
+    set({ table: tb.id === table ? null : tb.id });
   };
-  const misses = sel ? unmet(sel, comfort) : [];
-  const zoneFree = ZONES[zone].tables.filter(tb => !taken.has(tb.id) && tb.cap >= guests).length;
+  const markers = useMemo(() => markersFor(result, layer, NAVY), [result, layer]);
+  const legend = layer && layer !== 'fit' && result.local.length > 0;
 
   // Figma 928:341 · 24 pt gutters, 28 pt between sections, 392 × 460 plan.
   return (
@@ -370,22 +283,28 @@ function StepWhere({ draft, set, refs, ctl, view, setView, result, mode, onShowF
       <motion.div ref={refs.table} animate={ctl.table}>
         <G r={32} style={{ position: 'relative', height: 460, overflow: 'hidden' }}>
           <ViewSwitch value={view} onChange={changeView} />
-          {view === '3D' ? (
-            <Seating3D key={zone} plan={ZONES[zone]} zone={zone} table={table} stateOf={stateOf}
-              tap={tap} fallback={fallback} hint={hint} result={result} layer={layer}
-              setLayer={key => { setLayer(key); setHint(null); }} />
-          ) : (
+          <LayerRail layer={layer} onChange={key => { setLayer(key); setHint(null); }} />
+          {(view === '3D' || loadedRoom === zone) && (
+            <div className="abs" inert={view === '3D' ? undefined : ''} aria-hidden={view !== '3D'} style={{ inset: 0, opacity: view === '3D' ? 1 : 0, pointerEvents: view === '3D' ? 'auto' : 'none' }}>
+              <Seating3D key={zone} plan={ZONES[zone]} zone={zone} table={table} stateOf={stateOf}
+                active={view === '3D'} tap={tap} fallback={fallback} markers={markers} layer={layer} />
+            </div>
+          )}
+          {view === '2D' && (
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={zone} className="abs" style={{ inset: 0 }} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.22 }}>
-                {ZONES[zone].marks.filter(m => m.kind !== 'tag').map((m, i) => <Mark key={i} m={m} />)}
-                {ZONES[zone].tables.map(tb => <Table key={tb.id} tb={tb} state={stateOf(tb)} onClick={() => tap(tb)} />)}
+                {ZONES[zone].marks.filter(m => m.kind !== 'tag' && !m.thin && (m.icon !== 'ac' || layer === 'temp') && (m.icon !== 'speakerHigh' || layer === 'sound')).map((m, i) => <Mark key={i} m={m} />)}
+                {ZONES[zone].tables.map(tb => <Table key={tb.id} tb={tb} marker={markers[tb.id]} state={stateOf(tb)} onClick={() => tap(tb)} />)}
+                <div role="status" className="abs" style={{ ...t(14, 500), bottom: 14, left: 20, right: 20, display: 'flex', justifyContent: 'center' }}>
+                  {legend ? <LayerKey values={Object.values(markers)} layer={layer} /> : 'Tap a table for options'}
+                </div>
               </motion.div>
             </AnimatePresence>
           )}
         </G>
       </motion.div>
       <FitSummary selected={sel} result={result} mode={mode} hint={view === '2D' ? hint : null}
-        misses={misses} zoneFree={zoneFree} onOpen={() => { setHint(null); onShowFits(); }} />
+        layer={layer} onOpen={() => { setHint(null); onShowFits(); }} />
     </div>
   );
 }
@@ -428,7 +347,7 @@ function Switch({ on, onChange }) {
 function StepFor({ draft, set, goStep, existing, onCancelBooking }) {
   const d = DATES[draft.date];
   const tb = findTable(draft.table);
-  const tableText = [`Table ${tb.id}`, tb.zone, ...draft.comfort].join(' · ');
+  const tableText = ['Table ' + tb.id, tb.zone, tableDetail(tb), tableDetail(tb, 'temp')].join(' · ');
   return (
     <div style={{ padding: '20px 24px 0', display: 'flex', flexDirection: 'column', gap: 28 }}>
       <Section title="Your booking" gap={12} note={
@@ -438,6 +357,8 @@ function StepFor({ draft, set, goStep, existing, onCancelBooking }) {
           { icon: 'cal', label: 'When', text: `${d.long} · ${draft.time}`, onClick: () => goStep(1) },
           { iconNode: <Icon d={paths.users} size={24} fill={NAVY} />, label: 'Guests', text: `${draft.guests} ${draft.guests === 1 ? 'guest' : 'guests'}`, onClick: () => goStep(1) },
           { icon: 'chair', iconSize: 24, label: 'Table', text: tableText, onClick: () => goStep(2) },
+          ...(draft.comfort.length ? [{ iconNode: <Ph n="sliders-horizontal" size={24} fill={NAVY} />,
+            label: 'Comfort requests', text: draft.comfort.join(' · '), onClick: () => goStep(2) }] : []),
         ]} />
       </Section>
 
@@ -479,12 +400,19 @@ function StepFor({ draft, set, goStep, existing, onCancelBooking }) {
 }
 
 // ---------- The flow ----------
-export default function BookTable({ mode, onModes, draft, setDraft, step, setStep, onClose, onBooked, existing, onCancelBooking }) {
+export default function BookTable({ mode, onModes, dismissSheet, draft, setDraft, step, setStep, onClose, onBooked, existing, onCancelBooking }) {
   const [scrolled, setScrolled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState('3D');
   const [layer, setLayer] = useState('fit');
   const [sheet, setSheet] = useState(null);
+  useEffect(() => {
+    if (!dismissSheet || !sheet) return;
+    dismissSheet.current = () => setSheet(null);
+    return () => { dismissSheet.current = null; };
+  }, [sheet, dismissSheet]);
+  const pending = useRef(null);
+  useEffect(() => () => clearTimeout(pending.current), [step]);
   const result = useMemo(() => recommend(ZONES, takenSet(draft.date, draft.time), draft, mode.prefs),
     [draft, mode]);
   const [dir, setDir] = useState(1);
@@ -494,19 +422,21 @@ export default function BookTable({ mode, onModes, draft, setDraft, step, setSte
   const ctl = { guests: gC, date: dC, time: tC, table: tbC };
   const set = (patch) => setDraft((d) => {
     const next = { ...d, ...patch };
-    // a table that is now taken or too small no longer counts
-    if (next.table) {
-      const tb = findTable(next.table);
-      if (!tb || takenSet(next.date, next.time).has(tb.id) || tb.cap < (next.guests || 0)) next.table = null;
-    }
+    if (next.table && !validSelection(next)) next.table = null;
     return next;
   });
 
   const go = (n) => { setDir(n > step ? 1 : -1); setStep(n); setScrolled(false); };
   useEffect(() => { scroller.current?.scrollTo({ top: 0 }); setSheet(null); }, [step]);
 
-  const ok1 = draft.guests && draft.date != null && draft.time;
-  const ok2 = ok1 && draft.table;
+  const ok1 = validSlot(draft);
+  const ok2 = validSelection(draft);
+  // Browser history may point to a later step after the party or slot changed.
+  useEffect(() => {
+    if (step > 1 && !ok1) setStep(1);
+    else if (step === 3 && !ok2) setStep(2);
+    setBusy(false);
+  }, [step, ok1, ok2, setStep]);
   const blocked = () => {
     const miss = step === 1 ? (!draft.guests ? ['guests', nG] : draft.date == null ? ['date', nD] : ['time', nT]) : ['table', nTb];
     const el = refs[miss[0]].current, sc = scroller.current;
@@ -514,22 +444,30 @@ export default function BookTable({ mode, onModes, draft, setDraft, step, setSte
     setTimeout(miss[1], 260);
   };
   const confirm = () => {
+    if (busy || !validSelection(draft)) return;
     setBusy(true);
     const d = DATES[draft.date];
     const tb = findTable(draft.table);
-    setTimeout(() => {
+    pending.current = setTimeout(() => {
       setBusy(false);
       onBooked({ ...draft, zone: tb.zone, crowd: slotsFor(draft.date, draft.guests).find((s) => s.time === draft.time)?.crowd, dayShort: d.short, dayLong: d.long });
     }, 900);
   };
 
   const seating = step === 2 && !!ok1;
-  const best = result.picks[0];
-  const selectTable = (tb, zone) => {
-    set({ table: tb.id, zone });
+  const best = result.local[0];
+  const selected = findTable(draft.table);
+  const selectTable = (tb, zone, time = draft.time) => {
+    set({ table: tb.id, zone, time });
     setSheet(null);
   };
   const editRequests = () => result.available ? setSheet('comfort') : go(1);
+  const applyRequests = (comfort, ranked) => {
+    const keep = ranked.find(p => p.table.id === draft.table);
+    const area = keep || ranked.find(p => p.zone === draft.zone) || ranked[0];
+    set({ comfort, zone: area.zone });
+    setSheet(null);
+  };
   const bookingLabel = seating && [`${draft.guests} ${draft.guests === 1 ? 'guest' : 'guests'}`, DATES[draft.date].short, draft.time].join(' · ');
   const bookingDetails = seating && (
     <button onClick={() => go(1)} aria-label={'Edit booking, ' + bookingLabel}
@@ -547,13 +485,16 @@ export default function BookTable({ mode, onModes, draft, setDraft, step, setSte
     </CircleBtn>
   );
   const cta = step === 1 ? { label: 'Next · Where to sit', ok: ok1, go: () => go(2) }
-    : seating && !draft.table && !best ? { label: result.available ? 'Review requests' : 'Edit booking', ok: true, go: editRequests }
+    : seating && !draft.table && !result.ranked.length ? { label: result.available ? 'Review requests' : 'Edit booking', ok: true, go: editRequests }
+    : seating && !draft.table && (!best || !result.personal) ? { label: best ? 'Compare tables' : 'See other areas', ok: true, go: () => setSheet('tables') }
     : seating && !draft.table && best && result.personal ? { label: 'Choose table ' + best.table.id, ok: true, go: () => selectTable(best.table, best.zone) }
+    : seating && selected?.zone && selected.zone !== draft.zone ? { label: 'Return to table ' + selected.id, ok: true, go: () => selectTable(selected, selected.zone) }
     : step === 2 ? { label: 'Next · Booking for', ok: ok2, go: () => go(3) }
     : { label: 'Confirm booking', ok: ok2, go: confirm };
 
   return (
     <div className="abs" style={{ inset: 0, background: '#f7f5f1' }}>
+      <div inert={busy || sheet ? '' : undefined}>
       <TopBar title={seating ? VENUE.name : 'Book a table'} sub={seating ? bookingDetails : undefined}
         right={filters} back={step > 1} onClose={() => (step > 1 ? go(step - 1) : onClose())} scrolled={false} />
       <div className="abs" style={{ left: 0, top: 108, width: 440, zIndex: 19, pointerEvents: 'none' }}>
@@ -570,18 +511,21 @@ export default function BookTable({ mode, onModes, draft, setDraft, step, setSte
           <div style={{ paddingTop: 158, paddingBottom: seating ? 0 : 140 }}>
             {step === 1 && <StepWhen draft={draft} set={set} refs={refs} ctl={ctl} />}
             {step === 2 && ok1 && <StepWhere view={view} setView={setView} result={result} mode={mode}
-              layer={layer} setLayer={setLayer} onShowFits={() => setSheet('tables')} draft={draft} set={set} refs={refs} ctl={ctl} />}
+              layer={layer} setLayer={setLayer} onShowFits={() => setSheet('tables')} onOptions={setSheet} draft={draft} set={set} refs={refs} ctl={ctl} />}
             {step === 3 && ok2 && <StepFor draft={draft} set={set} goStep={go} existing={existing} onCancelBooking={onCancelBooking} />}
           </div>
         </motion.div>
       </AnimatePresence>
       <PrimaryCTA top={RESERVE_TOP} label={cta.label} enabled={!!cta.ok} onClick={cta.go} onBlocked={blocked} busy={busy ? cta.label : null} />
+      </div>
       <AnimatePresence>
         {seating && sheet === 'tables' && <FitSheet key="tables" result={result} mode={mode}
-          selected={findTable(draft.table)} zone={draft.zone} comfort={draft.comfort} onClose={() => setSheet(null)}
+          selected={selected} zone={draft.zone} comfort={draft.comfort} onClose={() => setSheet(null)}
           onModes={() => { setSheet(null); onModes(); }} onEdit={editRequests} onPick={selectTable} />}
-        {seating && sheet === 'comfort' && <ComfortSheet key="comfort" options={COMFORT} value={draft.comfort}
-          onClose={() => setSheet(null)} onSave={comfort => { set({ comfort }); setSheet(null); }} />}
+        {seating && sheet === 'comfort' && <ComfortSheet key="comfort" options={COMFORT} draft={draft}
+          onClose={() => setSheet(null)} onSave={applyRequests} />}
+        {seating && sheet?.id && <TableOptions key="options" table={sheet} draft={draft} result={result}
+          onClose={() => setSheet(null)} onEdit={editRequests} onPick={selectTable} />}
       </AnimatePresence>
     </div>
   );

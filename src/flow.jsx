@@ -74,7 +74,7 @@ export function Section({ icon, iconSize, title, note, children, gap = 18, id })
 // Glass / Category chip (h44, r22). Selected = near-white fill, SemiBold; otherwise Medium at 80%.
 export function Chip({ label, on, onClick, disabled }) {
   return (
-    <G as="button" r={22} on={on} onClick={onClick} whileTap={disabled ? undefined : { scale: 0.95 }} transition={TAP}
+    <G as="button" r={22} on={on} aria-pressed={!!on} onClick={onClick} whileTap={disabled ? undefined : { scale: 0.95 }} transition={TAP}
       style={{ height: 44, padding: '0 20px', display: 'flex', alignItems: 'center', flex: 'none', opacity: disabled ? 0.45 : 1, cursor: disabled ? 'default' : 'pointer' }}>
       <span className="nowrap" style={t(15, on ? 600 : 500, on ? NAVY : 'rgba(94,90,126,0.8)')}>{label}</span>
     </G>

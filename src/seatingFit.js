@@ -113,5 +113,29 @@ export function recommend(zones, taken, draft, prefs) {
   // Ties favor the zone being viewed, then the smallest suitable table.
   candidates.sort((a, b) => a.distance - b.distance || Number(b.zone === zone) - Number(a.zone === zone)
     || a.table.cap - b.table.cap || a.table.id - b.table.id);
-  return { personal, available, unsupported, picks: candidates.slice(0, 3) };
+  const local = candidates.filter(pick => pick.zone === zone);
+  return { personal, available, unsupported, picks: candidates.slice(0, 3), ranked: candidates, local };
+}
+
+export function tableDetail(table, layer) {
+  const { sound, light, temp } = profile(table);
+  const lighting = light?.label === 'Natural' ? 'Natural light' : light?.label;
+  const thermal = [temp?.label, temp?.airflow].filter(Boolean).join(' · ');
+  if (layer === 'temp') return thermal || 'Temperature unknown';
+  if (layer === 'light') return [lighting, sound?.label].filter(Boolean).join(' · ');
+  return [sound?.label, lighting].filter(Boolean).join(' · ') || thermal;
+}
+
+// Limit the highlighted picks to the room being explored. A closest fit
+// elsewhere stays available from Compare, without changing this map's CTA.
+export function markersFor(result, layer, accent) {
+  const entries = layer === 'fit' ? (result.personal ? result.local.slice(0, 1) : []) : result.local;
+  const markers = {};
+  for (const { table } of entries) {
+    const value = layer === 'fit'
+      ? { label: 'Suggested', icon: 'armchair', color: accent }
+      : profile(table)[layer];
+    if (value) markers[table.id] = value;
+  }
+  return markers;
 }

@@ -1,9 +1,8 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { motion, MotionConfigContext, useReducedMotion } from 'motion/react';
 import { G, NAVY, TAP, t } from './flow.jsx';
 import { Ph } from './phosphor.jsx';
-import { profile } from './seatingFit.js';
-import { LayerRail, LayerKey, PlanTrack, PlanThumb } from './TableMatches.jsx';
+import { LayerKey, PlanTrack, PlanThumb } from './TableMatches.jsx';
 import { VIcon } from './venueIcons.jsx';
 
 export function ViewSwitch({ value, onChange }) {
@@ -27,57 +26,48 @@ const centered = { display: 'flex', alignItems: 'center', justifyContent: 'cente
 const pin = { ...centered, position: 'absolute', left: 0, top: 0, width: 44, height: 44, borderRadius: 22 };
 const control = { ...centered, width: 44, height: 44, borderRadius: 22 };
 
-export function Seating3D({ plan, zone, table, stateOf, tap, fallback, hint, layer, setLayer, result }) {
+export function Seating3D({ plan, zone, table, stateOf, tap, fallback, active, layer, markers }) {
   const host = useRef(null);
   const view = useRef(null);
-  const [{ zoomed, moved }, setCamera] = useState({ zoomed: false, moved: false });
+  const [{ zoomed, moved, maxZoom }, setCamera] = useState({ zoomed: false, moved: false });
   const [ready, setReady] = useState(false);
   const preference = useReducedMotion();
   const reduce = useContext(MotionConfigContext).reducedMotion === 'always' || preference;
   const sense = layer && layer !== 'fit';
-  const current = useRef(table);
-  const markers = useMemo(() => {
-    const suggested = result.personal ? result.picks.map(p => p.table.id) : [];
-    const values = {};
-    for (const tb of plan.tables) {
-      const value = layer === 'fit'
-        ? suggested.includes(tb.id) && { icon: 'armchair', color: NAVY, label: 'Recommended' }
-        : profile(tb)[layer];
-      if (value) values[tb.id] = value;
-    }
-    return values;
-  }, [result, layer, plan]);
-  // Keep the same WebGL context and camera when the user changes a layer.
+  const last = useRef(null);
+  const enabled = active || ready;
   useEffect(() => {
-    if (ready) view.current?.paint(Object.fromEntries(Object.entries(markers).map(([k, v]) => [k, v.color])));
-  }, [ready, markers]);
-  useEffect(() => {
-    let active = true;
+    if (!enabled) return;
+    let live = true;
     import('./seatingView.js').then(({ createView }) => {
-      if (!active) return;
+      if (!live) return;
       view.current = createView(host.current, plan, zone, NAVY, reduce, setCamera, fallback);
-      view.current.select(current.current, false);
       setReady(true);
-    }).catch(() => { if (active) fallback(); });
+    }).catch(() => { if (live) fallback(); });
     return () => {
-      active = false;
+      live = false;
+      last.current = null;
       setReady(false);
       view.current?.dispose();
       view.current = null;
     };
-  }, [plan, zone, reduce, fallback]);
+  }, [plan, zone, reduce, fallback, enabled]);
   useEffect(() => {
-    current.current = table;
-    view.current?.select(table, true);
-  }, [table]);
+    if (!active || !ready || !view.current) return;
+    const colors = Object.fromEntries(Object.entries(markers).map(([k, v]) => [k, v.color]));
+    const key = JSON.stringify(colors);
+    const before = last.current;
+    if (before?.key !== key) view.current.paint(colors, table);
+    if (before && before.table !== table) view.current.select(table, true);
+    last.current = { key, table };
+  }, [ready, markers, table, active]);
 
   return (
     <>
-      <LayerRail layer={layer} onChange={setLayer} />
       <div ref={host} className="abs" role="group" tabIndex={0}
         aria-label={zone + ' seating. Arrow keys rotate or pan, plus and minus zoom, Home resets.'}
         style={{ inset: '78px 0 68px', touchAction: 'none', cursor: 'grab', overflow: 'hidden',
-          userSelect: 'none', opacity: ready ? 1 : 0 }}>
+          userSelect: 'none', visibility: ready ? 'visible' : 'hidden' }}>
         <canvas aria-hidden="true" style={{ width: '100%', height: '100%', display: 'block',
           maskImage: viewportMask, WebkitMaskImage: viewportMask,
           filter: 'drop-shadow(0 8px 9px rgba(42,38,80,.14))' }} />
@@ -95,11 +85,11 @@ export function Seating3D({ plan, zone, table, stateOf, tap, fallback, hint, lay
         ))}
         {plan.tables.map(tb => {
           const state = stateOf(tb), mine = state === 'mine', taken = state === 'taken';
-          const marker = !taken && markers[tb.id];
-          const info = taken ? 'Taken' : state === 'small' ? 'Seats ' + tb.cap : null;
+          const marker = markers[tb.id];
+          const info = taken ? 'Taken' : state === 'small' ? 'Seats ' + tb.cap : state === 'filtered' ? 'Filtered' : null;
           return (
             <button key={tb.id} style={pin} data-table={tb.id} data-point={[tb.x + 14 + tb.w / 2, tb.bar ? 49 : 39, tb.y + 14 + tb.h / 2]}
-              aria-pressed={mine} aria-label={'Table ' + tb.id + ', ' + (info || 'seats ' + tb.cap) + ', ' + tb.tags.join(', ') + (layer === 'fit' && marker ? ', Recommended' : marker?.airflow === 'Near AC' ? ', Near AC' : '')}
+              aria-pressed={mine} aria-label={'Table ' + tb.id + ', ' + (info || 'seats ' + tb.cap) + ', ' + tb.tags.join(', ') + (info ? ', See options' : '') + (layer === 'fit' && marker ? ', Recommended' : '') + (tb.ac ? ', Near AC' : '')}
               onClick={() => tap(tb)}>
               <span style={{ ...centered, ...t(15, 600), flexDirection: 'column', flex: 'none',
                 minWidth: 36, minHeight: 36, borderRadius: info ? 14 : 20, padding: info ? '2px 6px' : 0,
@@ -122,8 +112,8 @@ export function Seating3D({ plan, zone, table, stateOf, tap, fallback, hint, lay
       {!ready && <span role="status" className="abs" style={{ ...centered, ...t(14, 500), inset: 0, pointerEvents: 'none' }}>Loading {zone}…</span>}
       <div className="abs" style={{ bottom: 16, left: 20, right: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
         <span role="status" style={{ ...t(14, 500), flex: 1 }}>
-          {hint || (sense ? <LayerKey values={Object.values(markers)} layer={layer} />
-            : zoomed ? 'Drag to pan' : 'Drag to rotate')}
+          {sense && Object.keys(markers).length ? <LayerKey values={Object.values(markers)} layer={layer} />
+            : zoomed ? 'Drag to pan' : 'Drag to rotate'}
         </span>
         {moved && <G as="button" r={22} aria-label="Reset view" title="Reset view" whileTap={{ scale: .94 }}
           onClick={() => view.current?.reset()} style={control}>
@@ -133,7 +123,7 @@ export function Seating3D({ plan, zone, table, stateOf, tap, fallback, hint, lay
           <button aria-label="Zoom out" disabled={!zoomed} style={{ ...control, opacity: zoomed ? 1 : .4 }}
             onClick={() => view.current?.zoom(.8)}><VIcon name="minus" size={20} /></button>
           <span style={{ width: 1, height: 18, background: 'rgba(94,90,126,.16)' }} />
-          <button aria-label="Zoom in" style={control} onClick={() => view.current?.zoom(1.25)}><VIcon name="plus" size={18} /></button>
+          <button aria-label="Zoom in" disabled={maxZoom} style={{ ...control, opacity: maxZoom ? .4 : 1 }} onClick={() => view.current?.zoom(1.25)}><VIcon name="plus" size={18} /></button>
         </G>
       </div>
     </>

@@ -33,7 +33,7 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
     el, point: new THREE.Vector3(...el.dataset.point.split(',').map(Number))
   }));
   const projected = new THREE.Vector3();
-  let pose = { ...home }, frame, lastZoom, lastMoved;
+  let pose = { ...home }, frame, lastZoom, lastMoved, lastMax;
   function draw() {
     const { x, z, angle, pitch, zoom } = pose;
     const a = Math.abs(Math.sin(angle)), b = Math.abs(Math.cos(angle));
@@ -46,17 +46,29 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
     camera.lookAt(x, 42, z);
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
+    const targets = [];
+    const fixtures = [];
     for (const { el, point } of labels) {
       projected.copy(point).project(camera);
       const left = (projected.x + 1) * width / 2, top = (1 - projected.y) * height / 2;
       el.style.transform = 'translate(' + left + 'px,' + top + 'px) translate(-50%,-50%)';
       // Keep the full target, including its sensory badge, inside the viewport.
-      el.style.visibility = left < 26 || top < 29 || left > width - 33 || top > height - 26 ? 'hidden' : '';
+      const clipped = left < 26 || top < 29 || left > width - 33 || top > height - 26;
+      el.style.visibility = clipped ? 'hidden' : '';
+      if (!clipped) (el.dataset.table ? targets : fixtures).push({ el, left, top });
+    }
+    // As the room turns, table controls take priority over landmark labels.
+    for (const fixture of fixtures) {
+      if (targets.some(p => Math.abs(p.left - fixture.left) < 52 && Math.abs(p.top - fixture.top) < 49)) {
+        fixture.el.style.visibility = 'hidden';
+      }
     }
     const zoomed = zoom > 1.01;
     const moved = zoomed || Math.abs(pitch - home.pitch) > .001 || Math.cos(angle - home.angle) < .99999;
-    if (zoomed !== lastZoom || moved !== lastMoved) {
-      onCamera({ zoomed, moved });
+    const maxZoom = zoom >= 3.4;
+    if (zoomed !== lastZoom || moved !== lastMoved || maxZoom !== lastMax) {
+      onCamera({ zoomed, moved, maxZoom });
+      lastMax = maxZoom;
       lastZoom = zoomed;
       lastMoved = moved;
     }
@@ -86,7 +98,7 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
   function select(id, focus) {
     model.select(id);
     const tb = plan.tables.find(t => t.id === id);
-    if (focus && tb && !reduceMotion) move({ ...center(tb), zoom: Math.max(pose.zoom, 1.8) }, true);
+    if (focus && tb && (!reduceMotion || pose.zoom > 1)) move({ ...center(tb), zoom: Math.max(pose.zoom, 1.8) }, true);
     else if (focus && !id) reset();
     else draw();
   }
@@ -113,7 +125,7 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) };
   }
   function down(e) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || pointers.size >= 2) return;
     if (!pointers.size) drag = null;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     e.target.setPointerCapture(e.pointerId);
@@ -136,7 +148,13 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
     else if (drag === 'orbit') move({ angle: pose.angle - dx * .011, pitch: pose.pitch + dy * .005 });
     previous = current;
   }
-  function up(e) { pointers.delete(e.pointerId); }
+  function up(e) {
+    if (!pointers.delete(e.pointerId)) return;
+    if (pointers.size) {
+      previous = start = measure();
+      drag = pointers.size > 1 ? 'pinch' : pose.zoom > 1.01 ? 'pan' : 'orbit';
+    }
+  }
   function click(e) {
     if (e.detail && drag) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.target !== canvas) return;
@@ -186,6 +204,10 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
     renderer.dispose();
     renderer.forceContextLoss();
   }
-  function paint(colors) { model.paint(colors); draw(); }
+  function paint(colors, id) {
+    model.paint(colors);
+    model.select(id);
+    draw();
+  }
   return { select, paint, zoom, reset, dispose };
 }

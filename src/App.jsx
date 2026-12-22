@@ -227,9 +227,15 @@ export default function App() {
     if (!top || !sameSnap(top, snap)) st.push(snap);
     else st[st.length - 1] = snap;
   });
+  const dismissSeatingSheet = useRef(null);
   const backRef = useRef(null);
   backRef.current = () => {
     armed.current = false;
+    if (flow === 'book' && !editing && !modesOpen && dismissSeatingSheet.current) {
+      dismissSeatingSheet.current();
+      try { history.pushState({ guard: true }, '', location.href); armed.current = true; } catch (_) {}
+      return;
+    }
     if (onboarding) { try { history.pushState({ guard: true }, '', location.href); armed.current = true; } catch (_) {} return; }
     const st = stack.current;
     if (st.length < 2) { if (!atHome) goHome(); return; }
@@ -324,6 +330,7 @@ export default function App() {
               <div className="btn" style={{ left: -3, top: 334, height: 64 }} />
               <div className="btn" style={{ right: -3, top: 290, height: 104 }} />
               <div className="screen" ref={viewportRef}>
+                <div style={{ display: 'contents' }} inert={flow === 'book' ? '' : undefined}>
                 <div className="abs" style={{ inset: 0, display: screen === 'home' ? 'block' : 'none' }} aria-hidden={screen !== 'home'}>
                     {<DiscoverLayer pull={pull} open={discoverOpen} onClose={closeDiscover} mode={activeM} decided={decided}
                       onDecide={(id, d) => setDecided((m) => ({ ...m, [id]: d }))} onShowPassed={showPassed} onOpenVenue={openVenue} blocked={venueOpen || !!sense || !!flow} />}
@@ -358,15 +365,16 @@ export default function App() {
                     </motion.div>
                   )}
                 </AnimatePresence>
+                </div>
                 <AnimatePresence>
                   {flow && (
-                    <motion.div key="flow" className="abs" style={{ inset: 0, zIndex: 44, overflow: 'hidden', borderRadius: 0 }}
+                    <motion.div key="flow" inert={flow === 'book' && (modesOpen || editing) ? '' : undefined} className="abs" style={{ inset: 0, zIndex: 44, overflow: 'hidden', borderRadius: 0 }}
                       {...SHEET_UP} transition={{ type: 'spring', stiffness: 240, damping: 30 }}>
                       <AnimatePresence initial={false}>
                         <motion.div key={flow} className="abs" style={{ inset: 0 }}
                           initial={{ opacity: 0, x: flow === 'confirmed' ? 40 : -40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: flow === 'confirmed' ? -40 : 40 }}
                           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
-                          {flow === 'book' && <BookTable mode={activeM} onModes={() => setModesOpen(true)} draft={draft} setDraft={setDraft} existing={!!booking} step={bookStep} setStep={setBookStep}
+                          {flow === 'book' && <BookTable dismissSheet={dismissSeatingSheet} mode={activeM} onModes={() => setModesOpen(true)} draft={draft} setDraft={setDraft} existing={!!booking} step={bookStep} setStep={setBookStep}
                             onClose={() => setFlow(booking ? 'confirmed' : null)}
                             onCancelBooking={() => { setBooking(null); setDraft(emptyDraft()); setFlow(null); }}
                             onBooked={(b) => { setBooking(b); setFlow('confirmed'); }} />}
@@ -419,7 +427,9 @@ export default function App() {
                 </AnimatePresence>
                 <div className="abs" style={{ inset: 0, zIndex: 60, pointerEvents: 'none' }}><Toast text={note} icon={note && /Only|later/.test(note) ? 'info' : 'check'} /></div>
                 {!PHONE && <StatusBar pull={pull} light={screen === 'home' && SCENES.find((x) => x.id === scene)?.dark && homeScroll <= 24 && !(venueOpen || exploreOpen || modesOpen || editing || flow || sense || page || onboarding)} shade={screen === 'search' && !venueOpen ? 0 : flow || sense ? 0 : venueOpen ? (venueScroll > 270 ? 1 : 0) : screen !== 'map' && homeScroll > 24 ? 1 : 0} />}
+                <div style={{ display: 'contents' }} inert={flow === 'book' ? '' : undefined}>
                 <TabBar dark={darkTheme && ['home', 'search', 'map', 'profile'].includes(screen)} active={screen} onNav={to => { nav(to); if (to === 'search') navigateSearch(searchRoute); }} top={typing || exploreOpen || venueOpen || modesOpen || editing || (screen === 'map' && mapOverlay) || (screen === 'profile' && profileOverlay) || (screen === 'search' && ['search-filters','search-place'].includes(searchRoute)) ? 1000 : page ? TAB_TOP.home : TAB_TOP[screen]} yMV={screen === 'home' ? pull : undefined} />
+                </div>
                 {!PHONE && <div className="abs" style={{ left: 150, top: editing || (screen === 'home' && discoverOpen) ? 935 : 943, width: 140, height: 5, borderRadius: 3, background: screen === 'home' && discoverOpen ? '#2a2650' : screen === 'map' ? 'rgba(20,24,31,0.85)' : '#14181f', zIndex: 55 }} />}
                 {!PHONE && <div className="island" />}
               </div>

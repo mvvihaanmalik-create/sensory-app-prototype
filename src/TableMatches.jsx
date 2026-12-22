@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { ChipGroup, DIV, G, NAVY, Pill, PrimaryCTA, TAP, t } from './flow.jsx';
+import { ChipGroup, DIV, G, NAVY, PrimaryCTA, TAP, t } from './flow.jsx';
 import { Glass, NAVY as INK } from './ui.jsx';
 import { Ph } from './phosphor.jsx';
 import { modeLabel } from './Modes.jsx';
 import { SheetFrame, CloseX } from './sheets.jsx';
-import { LAYERS, profile, unmet } from './seatingFit.js';
+import { nearbyTimes, filterAlternatives, takenSet, ZONES } from './seatingData.js';
+import { LAYERS, profile, recommend, tableDetail, unmet, COMFORT_RULES } from './seatingFit.js';
 
 const row = { display: 'flex', alignItems: 'center' };
 const ellipsis = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
@@ -62,35 +63,29 @@ export function LayerKey({ values, layer }) {
   );
 }
 
-function emptyReason(result) {
-  return result.available ? 'No tables meet all your requests' : 'No tables for this party size';
-}
-
-function tableDescription(table) {
-  const { sound, light, temp } = profile(table);
-  return [sound?.label, light?.label === 'Natural' ? 'Natural light' : light?.label, temp?.airflow || temp?.label]
-    .filter(Boolean).join(' · ');
-}
-
-export function FitSummary({ selected, result, mode, hint, zoneFree, misses, onOpen }) {
-  const best = result.picks[0];
-  const modeName = modeLabel(mode);
+export function FitSummary({ selected, result, mode, layer, hint, onOpen }) {
+  const best = result.local[0]?.table;
+  const table = selected || best;
+  const count = result.local.length;
   const title = selected ? 'Table ' + selected.id + ' · ' + selected.zone
-    : !best ? emptyReason(result)
-    : result.personal ? 'Best fit for ' + modeName : 'Available tables';
-  const detail = !best ? (result.available ? 'Try removing a request' : 'Try a different time or party size')
-    : selected ? tableDescription(selected)
-    : result.personal ? ['Table ' + best.table.id, best.zone, ...best.reasons.slice(0, 2)].join(' · ')
-    : zoneFree ? zoneFree + (zoneFree === 1 ? ' table in this area' : ' tables in this area') : 'See other seating areas';
+    : !best ? (result.ranked.length ? 'No matches here' : 'No matching tables')
+    : result.personal ? 'Table ' + best.id + ' · ' + modeLabel(mode)
+    : count + (count === 1 ? ' table available' : ' tables available');
+  const detail = selected || (result.personal && best) ? tableDetail(table, layer)
+    : best ? 'Tap a table to choose it'
+    : result.ranked.length ? 'See other seating areas' : 'Review your requests';
   return (
     <G as="button" r={28} onClick={onOpen} aria-haspopup="dialog" whileTap={{ scale: .98 }} transition={TAP}
-      style={{ ...row, padding: '0 20px', width: '100%', gap: 14, textAlign: 'left', height: 80 }}>
-      <Ph n={selected ? 'check-circle' : 'armchair'} size={26} fill={NAVY} />
-      <span style={{ minWidth: 0, flex: 1, display: 'grid', gap: 5 }} aria-live="polite">
-        <span style={{ ...t(17, 600), ...ellipsis }}>{title}</span>
-        <span style={{ ...t(14, 400), ...ellipsis }}>{hint || (misses.length ? 'Check request · ' + misses[0] : detail)}</span>
+      style={{ ...row, padding: '0 18px', width: '100%', gap: 12, textAlign: 'left', height: 80 }}>
+      <Ph n={selected ? 'check-circle' : 'armchair'} size={24} fill={NAVY} />
+      <span style={{ minWidth: 0, flex: 1, display: 'grid', gap: 4 }} aria-live="polite">
+        <span style={{ ...t(17, 600, INK), ...ellipsis }}>{title}</span>
+        <span style={{ ...t(14), ...ellipsis }}>{hint || detail}</span>
       </span>
-      <Ph n="caret-right" size={20} fill={NAVY} />
+      <span style={{ ...row, gap: 3, ...t(14, 600) }}>
+        {result.ranked.length ? 'Compare' : 'Review'}
+        <Ph n="caret-right" size={16} fill={NAVY} />
+      </span>
     </G>
   );
 }
@@ -103,9 +98,9 @@ function SeatingSheet({ title, top, onClose, children }) {
     return () => last?.focus({ preventScroll: true });
   }, []);
   function handleKeys(event) {
-    if (event.key === 'Escape') onClose();
+    if (event.key === 'Escape' && event.target.tagName !== 'INPUT') onClose();
     if (event.key !== 'Tab') return;
-    const buttons = dialog.current.querySelectorAll('button, input');
+    const buttons = dialog.current.querySelectorAll('button:not(:disabled), input:not(:disabled)');
     const first = buttons[0], last = buttons[buttons.length - 1];
     if (event.shiftKey && (event.target === first || event.target === dialog.current)) {
       event.preventDefault(); last.focus();
@@ -117,100 +112,159 @@ function SeatingSheet({ title, top, onClose, children }) {
     <SheetFrame top={top} onClose={onClose}
       sheetStyle={{ background: 'rgba(250,249,252,.96)', backdropFilter: 'blur(30px)', WebkitBackdropFilter: 'blur(30px)' }}>
       <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}
-        onKeyDown={handleKeys} className="hide-sb" style={{ padding: '38px 23px 52px', overflowY: 'auto', maxHeight: '100%', outline: 'none' }}>
-        <h2 style={t(24, 600, INK, { letterSpacing: -.36, marginBottom: 24 })}>{title}</h2>
+        onKeyDown={handleKeys} style={{ display: 'flex', flexDirection: 'column', height: '100%', outline: 'none' }}>
+        <h2 style={t(24, 600, INK, { letterSpacing: -.36, padding: '36px 68px 18px 23px' })}>{title}</h2>
         <CloseX onClick={onClose} />
-        {children}
+        <div className="hide-sb" style={{ padding: '2px 23px 44px', overflowY: 'auto', overscrollBehavior: 'contain' }}>
+          {children}
+        </div>
       </div>
     </SheetFrame>
   );
 }
 
-export function ComfortSheet({ options, value, onSave, onClose }) {
-  const [requests, setRequests] = useState(value);
+export function ComfortSheet({ options, draft, onSave, onClose }) {
+  const [requests, setRequests] = useState(draft.comfort);
+  const { ranked } = recommend(ZONES, takenSet(draft.date, draft.time), { ...draft, comfort: requests }, {});
+  const count = ranked.length;
+  const alternatives = count ? [] : filterAlternatives({ ...draft, comfort: requests });
+  const removes = draft.table && !ranked.some(p => p.table.id === draft.table);
+  const custom = requests.some(c => !Object.hasOwn(COMFORT_RULES, c));
   return (
-    <SeatingSheet title="Make it comfortable" top={482} onClose={onClose}>
-      <p style={t(15, 400, NAVY, { marginBottom: 18 })}>Optional · Pick any</p>
-      <ChipGroup options={options} value={requests} onChange={setRequests} />
-      <div style={{ marginTop: 36 }}>
-        <PrimaryCTA inline label="Done" onClick={() => onSave(requests)} />
+    <SeatingSheet title="Comfort requests" top={404} onClose={onClose}>
+      <div style={{ ...row, justifyContent: 'space-between', marginBottom: 12 }}>
+        <span role="status" style={t(15, 500, INK)}>{count} {count === 1 ? 'table' : 'tables'} at {draft.time}</span>
+        <button disabled={!requests.length} onClick={() => setRequests([])}
+          style={{ ...t(15, 600), height: 44, opacity: requests.length ? 1 : .45 }}>Clear all</button>
       </div>
+      <ChipGroup options={options} value={requests} onChange={setRequests} />
+      <div aria-live="polite" style={{ display: 'grid', gap: 8, margin: '22px 0 26px', ...t(15) }}>
+        {!count ? <p>No table matches all these requests. Deselect a request to see more options.</p>
+          : removes ? <p>Applying these requests will clear table {draft.table}.</p>
+          : <p>Choose only what you need for this visit.</p>}
+        {custom && <p>Custom notes go to the venue. They don’t filter tables.</p>}
+      </div>
+      {count > 0 ? <PrimaryCTA inline label={'Show ' + count + (count === 1 ? ' table' : ' tables')}
+        onClick={() => onSave(requests, ranked)} /> :
+        <div style={{ display: 'grid', gap: 8 }}>
+          {alternatives.map(({ request, count: matches }) => (
+            <G as="button" key={request} r={24} onClick={() => setRequests(requests.filter(c => c !== request))}
+              style={{ ...row, ...t(15, 500), padding: '0 16px', minHeight: 48, justifyContent: 'space-between' }}>
+              Remove “{request}”<span style={t(14, 600)}>{matches} {matches === 1 ? 'table' : 'tables'}</span>
+            </G>
+          ))}
+        </div>}
     </SeatingSheet>
   );
 }
 
+function Conditions({ table }) {
+  const { sound, light, temp } = profile(table);
+  const items = [sound, light, temp];
+  return <span style={{ display: 'grid', gridTemplateColumns: '101px 78px 1fr', alignItems: 'start', gap: 7, ...t(14, 500) }}>
+    {items.map((value, i) => value && (
+      <span key={i} style={{ ...row, gap: 5, whiteSpace: 'nowrap' }}>
+        <Ph n={value.icon} size={17} fill={NAVY} />
+        {value.label}{value.airflow ? ' · ' + value.airflow : ''}
+      </span>
+    ))}
+  </span>;
+}
+
+function Option({ pick, onPick, status, first }) {
+  const { table, zone } = pick;
+  const label = 'Table ' + table.id + ' · ' + zone;
+  return (
+    <motion.button onClick={() => onPick(table, zone)} whileTap={{ scale: .98 }} transition={TAP}
+      aria-label={[label, status, 'Seats ' + table.cap, tableDetail(table), tableDetail(table, 'temp')].filter(Boolean).join(', ')}
+      style={{ display: 'grid', gap: 9, width: '100%', padding: '17px 0', textAlign: 'left',
+        borderTop: first ? undefined : '1px solid ' + DIV }}>
+      <span style={{ ...row, gap: 8 }}>
+        <span style={{ ...t(17, 600, INK), flex: 1 }}>{label}</span>
+        <span style={t(13, 500, status ? INK : NAVY)}>{status ? status + ' · ' + table.cap + ' seats' : 'Seats ' + table.cap}</span>
+        <Ph n="caret-right" size={17} fill={NAVY} />
+      </span>
+      <Conditions table={table} />
+    </motion.button>
+  );
+}
+
 export function FitSheet({ result, mode, selected, zone, comfort, onPick, onModes, onClose, onEdit }) {
-  const { picks, personal, available } = result;
+  const { ranked, local, personal } = result;
   const { sound, light, temp, seat } = mode.prefs;
   const likes = [sound, light?.b, temp, seat?.pos, seat?.layout].filter(Boolean);
-  const misses = selected ? unmet(selected, comfort) : [];
-  const choices = picks.filter(pick => pick.table.id !== selected?.id);
-  const heading = selected ? 'Your table' : personal ? 'Best tables for you' : 'Available tables';
+  const [here, setHere] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const choices = (here ? local : ranked).filter(p => p.table.id !== selected?.id);
+  const list = expanded ? choices : choices.slice(0, 3);
+  const best = personal && (here ? local : ranked)[0]?.table.id;
   return (
-    <SeatingSheet title={heading} top={selected ? (choices.length > 2 ? 126 : 200) : picks.length ? 338 : 504} onClose={onClose}>
-      {selected && (
-        <G r={28} style={{ display: 'grid', padding: '18px 20px', gap: 14, marginBottom: 24 }}>
-          <div style={{ ...row, gap: 10 }}>
-            <Ph n="armchair" size={24} fill={NAVY} />
-            <span style={{ ...t(17, 600), flex: 1 }}>Table {selected.id} · {selected.zone}</span>
-            <span style={t(13)}>Up to {selected.cap}</span>
-          </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {selected.tags.map(tag => <Pill key={tag}>{tag}</Pill>)}
-          </div>
-          {misses.length > 0 && <button style={{ ...t(14, 500), textAlign: 'left' }} onClick={onEdit}>
-            Not confirmed · {misses.join(' · ')}
-          </button>}
-          {selected.zone !== zone && <button style={{ ...t(15, 600), textAlign: 'left', minHeight: 44 }}
-            onClick={() => onPick(selected, selected.zone)}>Show on plan</button>}
-        </G>
-      )}
-      <button onClick={onModes} style={{ ...row, gap: 12, textAlign: 'left', width: '100%', minHeight: 48 }}>
-        <Ph n="sliders-horizontal" size={24} fill={NAVY} />
-        <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: 4 }}>
-          <span style={{ ...t(17, 600), ...ellipsis }}>{modeLabel(mode)}</span>
+    <SeatingSheet title="Compare tables" top={expanded ? 104 : selected ? 172 : 292} onClose={onClose}>
+      <button onClick={onModes} style={{ ...row, gap: 12, textAlign: 'left', width: '100%', minHeight: 52 }}>
+        <Ph n="sliders-horizontal" size={23} fill={NAVY} />
+        <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: 3 }}>
+          <span style={{ ...t(17, 600, INK), ...ellipsis }}>{modeLabel(mode)}</span>
           <span style={t(14)}>{likes.join(' · ') || 'No table preferences set'}</span>
         </span>
         <span style={t(15, 600)}>Change</span>
       </button>
-      {!picks.length ? (
-        <div style={{ display: 'grid', gap: 18, justifyItems: 'start', marginTop: 28 }}>
-          <p style={t(16, 500)}>{emptyReason(result)}</p>
-          <G as="button" r={24} style={{ minHeight: 48, padding: '0 20px', ...t(15, 600) }} onClick={onEdit}>
-            {available ? 'Review requests' : 'Edit booking'}
-          </G>
+      {!!result.unsupported.length && <p style={t(14, 400, NAVY, { marginTop: 10 })}>No table data for {result.unsupported.join(' or ').toLowerCase()}.</p>}
+      {personal && !result.unsupported.length && <p style={t(14, 400, NAVY, { marginTop: 10 })}>
+        {temp && temp !== 'Mild' ? 'All tables are rated mild. Check AC distance for airflow.' :
+          'Closest matches first. Tap a table to select it.'}
+      </p>}
+      {selected && <G r={26} style={{ padding: '0 18px', marginTop: 18 }}>
+        <Option first pick={{ table: selected, zone: selected.zone }} onPick={onPick} status="Your table" />
+      </G>}
+      <div style={{ ...row, margin: '22px 0 14px', gap: 8 }} role="group" aria-label="Compare by area">
+        {[false, true].map(scope => <G as="button" key={String(scope)} on={here === scope} r={22}
+          aria-pressed={here === scope} onClick={() => { setHere(scope); setExpanded(false); }}
+          style={{ ...t(15, here === scope ? 600 : 500), padding: '0 16px', height: 44 }}>
+          {scope ? zone : 'All areas'} · {scope ? local.length : ranked.length}
+        </G>)}
+      </div>
+      {list.length ? <G r={26} style={{ padding: '0 18px' }}>
+        {list.map((pick, i) => <Option first={!i} key={pick.table.id} pick={pick} onPick={onPick}
+          status={pick.table.id === best ? 'Best fit' : null} />)}
+        {!expanded && choices.length > list.length && <button onClick={() => setExpanded(true)}
+          style={{ ...t(15, 600), minHeight: 52, width: '100%', borderTop: '1px solid ' + DIV }}>
+          Show {choices.length - list.length} more
+        </button>}
+      </G> : <p role="status" style={t(15)}>{here ? 'No other tables here. Check all areas.' : 'No other tables match your requests.'}</p>}
+      <button onClick={onEdit} style={{ ...row, gap: 8, minHeight: 48, marginTop: 10, ...t(15, 600) }}>
+        Comfort requests{comfort.length ? ' (' + comfort.length + ')' : ''}
+        <Ph n="caret-right" size={16} fill={NAVY} />
+      </button>
+    </SeatingSheet>
+  );
+}
+
+export function TableOptions({ table, draft, result, onPick, onEdit, onClose }) {
+  const conflicts = unmet(table, draft.comfort);
+  const small = table.cap < draft.guests;
+  const times = nearbyTimes(table, draft);
+  const alternative = result.local[0] || result.ranked[0];
+  return (
+    <SeatingSheet title={'Table ' + table.id + ' · ' + table.zone} top={times.length ? 492 : 526} onClose={onClose}>
+      <p style={t(16, 500, INK, { marginBottom: 14 })}>{small
+        ? 'Seats ' + table.cap + ' people. You need ' + draft.guests + ' seats.'
+        : conflicts.length ? 'Can’t confirm ' + conflicts.join(' or ').toLowerCase() + ' at this table.'
+        : 'Taken at ' + draft.time + '.'}</p>
+      <Conditions table={table} />
+      {!!times.length && <>
+        <h3 style={t(16, 600, INK, { margin: '24px 0 12px' })}>Choose table {table.id} at another time</h3>
+        <div style={{ ...row, gap: 8 }}>
+          {times.map(time => <G as="button" key={time} r={24} onClick={() => onPick(table, table.zone, time)}
+            style={{ ...t(15, 600), height: 48, flex: 1 }}>{time}</G>)}
         </div>
-      ) : (
-        <>
-          {!!choices.length && (
-            <>
-              <h3 style={t(17, 600, NAVY, { margin: '28px 0 14px' })}>
-                {selected ? 'Other tables' : 'Across all areas'}
-              </h3>
-              <G r={28} style={{ padding: '0 20px' }}>
-                {choices.map(({ table, zone, reasons }, index) => (
-                  <motion.button key={table.id} onClick={() => onPick(table, zone)}
-                    whileTap={{ scale: .98 }} transition={TAP}
-                    style={{ ...row, gap: 14, width: '100%', padding: '18px 0', textAlign: 'left',
-                      borderTop: index ? '1px solid ' + DIV : undefined }}>
-                    <span style={{ flex: 1, display: 'grid', gap: 5 }}>
-                      <span style={t(17, 600)}>Table {table.id} · {zone}</span>
-                      <span style={t(14)}>{reasons.join(' · ') || tableDescription(table)}</span>
-                    </span>
-                    <span style={t(13)}>Up to {table.cap}</span>
-                    <Ph n="caret-right" size={18} fill={NAVY} />
-                  </motion.button>
-                ))}
-              </G>
-            </>
-          )}
-          <button onClick={onEdit} style={{ ...row, gap: 10, minHeight: 48, marginTop: 16, ...t(15, 600) }}>
-            Comfort requests{comfort.length ? ' (' + comfort.length + ')' : ''}
-            <Ph n="caret-right" size={16} fill={NAVY} />
-          </button>
-          {!!result.unsupported.length && <p style={t(14)}>No table data for {result.unsupported.join(' or ').toLowerCase()}.</p>}
-        </>
-      )}
+      </>}
+      {alternative && <>
+        <h3 style={t(16, 600, INK, { margin: '24px 0 12px' })}>Keep {draft.time}</h3>
+        <G r={26} style={{ padding: '0 18px' }}>
+          <Option first pick={alternative} onPick={onPick} status={alternative.table.id === draft.table ? 'Your table' : null} />
+        </G>
+      </>}
+      {!!conflicts.length && <button onClick={onEdit} style={{ ...t(15, 600), marginTop: 12, minHeight: 44 }}>Review requests</button>}
     </SeatingSheet>
   );
 }
