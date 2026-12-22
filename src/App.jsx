@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AnimatePresence, animate, motion, MotionConfig, useMotionValue, useIsPresent } from 'motion/react';
 import Home from './Home.jsx';
+import { usePlaces, CityPicker, NearbySearch } from './Places.jsx';
 import ExplorePost from './Explore.jsx';
 import MapScreen from './Map.jsx';
 import Profile from './Profile.jsx';
@@ -93,9 +94,10 @@ const VIEWS = [
 const START = (() => {
   try {
     const nav = performance.getEntriesByType('navigation')[0];
-    if (PHONE && nav && nav.type === 'reload') history.replaceState(null, '', location.pathname + location.search);
+    if (PHONE && nav && nav.type === 'reload' && location.hash !== '#locations') history.replaceState(null, '', location.pathname + location.search);
   } catch (_) {}
   const h = (location.hash || '').slice(1);
+  if (h === 'locations') return 'home';
   return VIEWS.some((v) => v.id === h) ? h : 'onboarding';
 })();
 const ONB_VIEWS = VIEWS.filter((v) => v.id.startsWith('onboarding')).map((v) => v.id);
@@ -116,6 +118,8 @@ const SHEET_UP = { initial: { y: 956 }, animate: { y: 0 }, exit: { y: 956 } };
 export default function App() {
   const { s: scale, top: cropTop, bottom: cropBottom } = useFitScale();
   const initial = START;
+  const places = usePlaces(location.hash === '#locations');
+  const locating = places.picker !== null;
   const [screen, setScreen] = useState(SEARCH_ROUTES.includes(initial) ? 'search' : initial.startsWith('map') ? 'map' : VENUE_VIEWS.includes(initial) || HOME_VIEWS.includes(initial) ? 'home' : initial);
   const [searchRoute, setSearchRoute] = useState(SEARCH_ROUTES.includes(initial) ? initial : 'search');
   const [page, setPage] = useState(PAGE_IDS.includes(initial) || initial === 'sort-sound' ? (initial === 'sort-sound' ? 'cafes' : initial) : null);
@@ -186,7 +190,10 @@ export default function App() {
     if (!fromSaved) setProfileStart(null);
     setNavigationRequest(n => n + 1);
     if (screen === 'search' && to !== 'search') { setSearchRoute('search'); try { history.replaceState(null, '', '#' + (to === 'map' ? 'map-half' : to)); } catch (_) {} }
-    if (to === 'home') setHomeTop((n) => n + 1);
+    if (to === 'home') {
+      setHomeTop((n) => n + 1);
+      if (places.city && places.query) places.update('');
+    }
     if (discoverOpen) closeDiscover();
     setExploreOpen(false);
     if (page) setPage(null);
@@ -200,10 +207,17 @@ export default function App() {
   // Home / Map "Search places": land on Search with the field focused so the keyboard comes up in the same tap
   const searchFocus = useRef(null);
   const openSearchTyping = () => { flushSync(() => { nav('search'); navigateSearch('search'); }); searchFocus.current?.(); };
+  const chooseCity = city => {
+    places.switchCity(city);
+    const dest = screen === 'map' ? 'map' : 'home';
+    nav(dest);
+    try { history.replaceState(null,'',dest === 'map' ? '#map-half' : '#home'); } catch {}
+  };
+  const openPin = place => { places.pick(place); nav('map'); };
   const openSearchVenue = () => { openVenue(); try { history.replaceState(null, '', '#venue'); } catch (_) {} };
   // Back swipe (browser / iOS edge swipe) returns to the previous screen. In-app navigation keeps its own stack of
   // screen states; one guard history entry is kept while there is somewhere to go back to, and popping it restores the last state.
-  const atHome = screen === 'home' && !venueOpen && !flow && !sense && !page && !sortSheet && !modesOpen && !editing && !exploreOpen && !discoverOpen;
+  const atHome = !locating && screen === 'home' && !venueOpen && !flow && !sense && !page && !sortSheet && !modesOpen && !editing && !exploreOpen && !discoverOpen;
   const armed = useRef(false);
   const goHome = () => {
     setVenueOpen(false); setFlow(null); setSense(null); setVenueScroll(0); setPage(null); setSortSheet(null); setModesOpen(false); setEditing(null);
@@ -232,6 +246,11 @@ export default function App() {
   const backRef = useRef(null);
   backRef.current = () => {
     armed.current = false;
+    if (locating || (screen === 'map' && places.selected && !venueOpen)) {
+      if (locating) places.close(); else places.pick(null);
+      try { history.pushState({ guard: true }, '', location.href); armed.current = true; } catch {}
+      return;
+    }
     if (flow === 'book' && !editing && !modesOpen && dismissSeatingSheet.current) {
       dismissSeatingSheet.current();
       try { history.pushState({ guard: true }, '', location.href); armed.current = true; } catch (_) {}
@@ -331,18 +350,19 @@ export default function App() {
               <div className="btn" style={{ left: -3, top: 334, height: 64 }} />
               <div className="btn" style={{ right: -3, top: 290, height: 104 }} />
               <div className="screen" ref={viewportRef}>
-                <div style={{ display: 'contents' }} inert={flow === 'book' ? '' : undefined}>
+                <div style={{ display: 'contents' }} inert={flow === 'book' || locating ? '' : undefined}>
                 <div className="abs" style={{ inset: 0, display: screen === 'home' ? 'block' : 'none' }} aria-hidden={screen !== 'home'}>
-                    {<DiscoverLayer pull={pull} open={discoverOpen} onClose={closeDiscover} mode={activeM} decided={decided}
+                    {!places.city && <DiscoverLayer pull={pull} open={discoverOpen} onClose={closeDiscover} mode={activeM} decided={decided}
                       onDecide={(id, d) => setDecided((m) => ({ ...m, [id]: d }))} onShowPassed={showPassed} onOpenVenue={openVenue} blocked={venueOpen || !!sense || !!flow} />}
-                    {<Home pull={pull} onOpenExplore={openExplore} exploreLiked={exploreLiked} pullOn={screen === 'home' && !discoverOpen && !exploreOpen} onDiscover={() => setDiscoverOpen(true)} onOpenMap={() => nav('map')} onOpenSearch={openSearchTyping} onOpenVenue={openVenue} onOpenPage={setPage} onOpenSaved={() => { nav('profile', true); setProfileStart('collections'); }} onOpenModes={() => setModesOpen(true)} modeLabel={modeLabel(activeM)} onScroll={setHomeScroll} scrollTopKey={homeTop} reduceMotion={reduceMotion} scene={scene} dark={darkTheme} onStepScene={stepScene} />}
+                    <Home places={places} onPick={openPin} pull={pull} onOpenExplore={openExplore} exploreLiked={exploreLiked} pullOn={!places.city && screen === 'home' && !discoverOpen && !exploreOpen} onDiscover={() => setDiscoverOpen(true)} onOpenMap={() => nav('map')} onOpenSearch={openSearchTyping} onOpenVenue={openVenue} onOpenPage={setPage} onOpenSaved={() => { nav('profile', true); setProfileStart('collections'); }} onOpenModes={() => setModesOpen(true)} modeLabel={modeLabel(activeM)} onScroll={setHomeScroll} scrollTopKey={homeTop} reduceMotion={reduceMotion} scene={scene} dark={darkTheme} onStepScene={stepScene} />
                 </div>
                 <AnimatePresence>{!['home', 'search'].includes(screen) && <ScreenLayer key={screen} screen={screen} dk={darkTheme}>
-                  {screen === 'map' && <MapScreen command={sheetCmd} onOpenVenue={openVenue} onOpenSearch={openSearchTyping} savedIds={Object.keys(decided).filter(id => decided[id] === 'save')} onToggleSaved={toggleSaved} onOverlay={setMapOverlay} />}
+                  {screen === 'map' && <MapScreen key={places.city?.id || 'demo'} places={places} command={sheetCmd} onOpenVenue={openVenue} onOpenSearch={openSearchTyping} savedIds={Object.keys(decided).filter(id => decided[id] === 'save')} onToggleSaved={toggleSaved} onOverlay={setMapOverlay} />}
                   {screen === 'profile' && <Profile startPage={profileStart} onExitToHome={() => nav('home')} onTheme={setDarkTheme} onScroll={setHomeScroll} savedCount={savedCount} savedPlaces={savedPlaces} modes={modes} activeId={activeMode} onPickMode={setActiveMode} onEditMode={id => editMode(id, 'profile')} onAddMode={() => editMode('new', 'profile')} onOpenVenue={openVenue} onOpenPost={openExplore} booking={booking || toBooking(SAMPLE_DRAFT)} onOverlay={setProfileOverlay} />}
                 </ScreenLayer>}</AnimatePresence>
                 <motion.div className={darkTheme ? 'abs dk-screen' : 'abs'} style={{ inset: 0, display: screen === 'search' ? 'block' : 'none' }} aria-hidden={screen !== 'search'} initial={false} animate={{ opacity: screen === 'search' ? 1 : 0 }} transition={GENTLE}>
-                  <Search route={searchRoute} active={screen === 'search' && !venueOpen} shown={screen === 'search'} onNavigate={navigateSearch} onBack={backSearch} onOpenVenue={openSearchVenue} hasSaved={decided.foxy === 'save'} activeMode={activeM} booking={booking} focusRef={searchFocus} />
+                  {places.city ? <NearbySearch places={places} focusRef={searchFocus} onPick={openPin}/> :
+                    <Search places={places} route={searchRoute} active={screen === 'search' && !venueOpen} shown={screen === 'search'} onNavigate={navigateSearch} onBack={backSearch} onOpenVenue={openSearchVenue} hasSaved={decided.foxy === 'save'} activeMode={activeM} booking={booking} focusRef={searchFocus} />}
                 </motion.div>
                 {exploreOpen && <ExplorePost onBack={closeExplore} onOpenVenue={openVenue} liked={exploreLiked} setLiked={setExploreLiked} saved={exploreSaved} setSaved={setExploreSaved} follow={exploreFollow} setFollow={setExploreFollow} replies={exploreReplies} setReplies={setExploreReplies}/>}
                 <AnimatePresence>
@@ -427,8 +447,9 @@ export default function App() {
                   )}
                 </AnimatePresence>
                 <div className="abs" style={{ inset: 0, zIndex: 60, pointerEvents: 'none' }}><Toast text={note} icon={note && /Only|later/.test(note) ? 'info' : 'check'} /></div>
+                <AnimatePresence>{locating && <CityPicker places={places} choose={chooseCity}/>}</AnimatePresence>
                 {!PHONE && <StatusBar pull={pull} light={screen === 'home' && SCENES.find((x) => x.id === scene)?.dark && homeScroll <= 24 && !(venueOpen || exploreOpen || modesOpen || editing || flow || sense || page || onboarding)} shade={screen === 'search' && !venueOpen ? 0 : flow || sense ? 0 : venueOpen ? (venueScroll > 270 ? 1 : 0) : screen !== 'map' && homeScroll > 24 ? 1 : 0} />}
-                <div style={{ display: 'contents' }} inert={flow === 'book' ? '' : undefined}>
+                <div style={{ display: 'contents' }} inert={flow === 'book' || locating ? '' : undefined}>
                 <TabBar dark={darkTheme && ['home', 'search', 'map', 'profile'].includes(screen)} active={screen} onNav={to => { nav(to); if (to === 'search') navigateSearch(searchRoute); }} top={typing || exploreOpen || venueOpen || modesOpen || editing || (screen === 'map' && mapOverlay) || (screen === 'profile' && profileOverlay) || (screen === 'search' && ['search-filters','search-place'].includes(searchRoute)) ? 1000 : page ? TAB_TOP.home : TAB_TOP[screen]} yMV={screen === 'home' ? pull : undefined} />
                 </div>
                 {!PHONE && <div className="abs" style={{ left: 150, top: editing || (screen === 'home' && discoverOpen) ? 935 : 943, width: 140, height: 5, borderRadius: 3, background: screen === 'home' && discoverOpen ? '#2a2650' : screen === 'map' ? 'rgba(20,24,31,0.85)' : '#14181f', zIndex: 55 }} />}
