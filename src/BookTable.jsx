@@ -244,7 +244,7 @@ function Mark({ m }) {
   );
 }
 
-function StepWhere({ draft, set, refs, ctl, view, setView, result, mode, onShowFits, onOptions, layer, setLayer }) {
+function StepWhere({ seat, setSeat, draft, set, refs, ctl, view, setView, result, mode, onShowFits, onOptions, layer, setLayer }) {
   const { date, time, zone, table, comfort } = draft;
   const taken = takenSet(date, time);
   const [hint, setHint] = useState(null);
@@ -252,16 +252,17 @@ function StepWhere({ draft, set, refs, ctl, view, setView, result, mode, onShowF
   // on a room change, a rendering failure or when leaving the seating step.
   const [loadedRoom, setLoadedRoom] = useState(view === '3D' ? zone : null);
   const fallback = useCallback(() => {
+    setSeat(null);
     setLoadedRoom(null);
     setView('2D');
     setHint('3D unavailable · Showing 2D');
-  }, [setView]);
+  }, [setView, setSeat]);
   useEffect(() => { setHint(null); }, [zone, table, comfort]);
   useEffect(() => {
     setLoadedRoom(view === '3D' ? zone : previous => previous === zone ? previous : null);
   }, [view, zone]);
   const changeView = mode => { setView(mode); setHint(null); };
-  const goZone = z => { set({ zone: z }); setHint(null); };
+  const goZone = z => { if (z !== zone) setSeat(null); set({ zone: z }); setHint(null); };
   const sel = table ? findTable(table) : null;
   const stateOf = tb => tableState(tb, taken, draft);
   const tap = tb => {
@@ -282,11 +283,11 @@ function StepWhere({ draft, set, refs, ctl, view, setView, result, mode, onShowF
       </div>
       <motion.div ref={refs.table} animate={ctl.table}>
         <G r={32} style={{ position: 'relative', height: 460, overflow: 'hidden' }}>
-          <ViewSwitch value={view} onChange={changeView} />
-          <LayerRail layer={layer} onChange={key => { setLayer(key); setHint(null); }} />
+          {seat == null && <><ViewSwitch value={view} onChange={changeView} />
+          <LayerRail layer={layer} onChange={key => { setLayer(key); setHint(null); }} /></>}
           {(view === '3D' || loadedRoom === zone) && (
             <div className="abs" inert={view === '3D' ? undefined : ''} aria-hidden={view !== '3D'} style={{ inset: 0, opacity: view === '3D' ? 1 : 0, pointerEvents: view === '3D' ? 'auto' : 'none' }}>
-              <Seating3D key={zone} plan={ZONES[zone]} zone={zone} table={table} stateOf={stateOf}
+              <Seating3D seat={seat} setSeat={setSeat} key={zone} plan={ZONES[zone]} zone={zone} table={table} stateOf={stateOf}
                 twilight={Math.max(0, TIMES.indexOf(time) - 1) / (TIMES.length - 2)}
                 active={view === '3D'} tap={tap} fallback={fallback} markers={markers} layer={layer} />
             </div>
@@ -400,7 +401,7 @@ function StepFor({ draft, set, goStep, existing, onCancelBooking }) {
 }
 
 // ---------- The flow ----------
-export default function BookTable({ mode, onModes, dismissSheet, draft, setDraft, step, setStep, onClose, onBooked, existing, onCancelBooking }) {
+export default function BookTable({ fromMap, startSeated, initialLayer, mode, onModes, dismissSheet, draft, setDraft, step, setStep, onClose, onBooked, existing, onCancelBooking }) {
   // Refresh expired slots while the booking sheet is open or resumed.
   const [, setMinute] = useState(0);
   useEffect(() => {
@@ -412,13 +413,19 @@ export default function BookTable({ mode, onModes, dismissSheet, draft, setDraft
   const [scrolled, setScrolled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState('3D');
-  const [layer, setLayer] = useState('fit');
+  const [layer, setLayer] = useState(initialLayer || 'fit');
+  const [seat, setSeat] = useState(startSeated ? 0 : null);
+  useEffect(()=>{ if (step !== 2 || findTable(draft.table)?.zone !== draft.zone) setSeat(null); },
+    [step, draft.table, draft.zone]);
   const [sheet, setSheet] = useState(null);
   useEffect(() => {
-    if (!dismissSheet || !sheet) return;
-    dismissSheet.current = () => setSheet(null);
-    return () => { dismissSheet.current = null; };
-  }, [sheet, dismissSheet]);
+    if (!dismissSheet || (!sheet && seat == null)) return;
+    const dismiss = () => sheet ? setSheet(null) : setSeat(null);
+    const escape = e => { if (!sheet && e.key === 'Escape') { e.preventDefault(); dismiss(); } };
+    dismissSheet.current = dismiss;
+    window.addEventListener('keydown', escape);
+    return () => { dismissSheet.current = null; window.removeEventListener('keydown',escape); };
+  }, [sheet, seat, dismissSheet]);
   const pending = useRef(null);
   useEffect(() => () => clearTimeout(pending.current), [step]);
   const result = useMemo(() => recommend(ZONES, takenSet(draft.date, draft.time), draft, mode.prefs),
@@ -467,6 +474,7 @@ export default function BookTable({ mode, onModes, dismissSheet, draft, setDraft
   const best = result.local[0];
   const selected = findTable(draft.table);
   const selectTable = (tb, zone, time = draft.time) => {
+    setSeat(null);
     set({ table: tb.id, zone, time });
     setSheet(null);
   };
@@ -505,7 +513,7 @@ export default function BookTable({ mode, onModes, dismissSheet, draft, setDraft
     <div className="abs" style={{ inset: 0, background: '#f7f5f1' }}>
       <div inert={busy || sheet ? '' : undefined}>
       <TopBar title={seating ? VENUE.name : 'Book a table'} sub={seating ? bookingDetails : undefined}
-        right={filters} back={step > 1} onClose={() => (step > 1 ? go(step - 1) : onClose())} scrolled={false} />
+        right={filters} back={step > 1} onClose={() => seat != null ? setSeat(null) : step === 2 && fromMap ? onClose() : step > 1 ? go(step - 1) : onClose()} scrolled={false} />
       <div className="abs" style={{ left: 0, top: 108, width: 440, zIndex: 19, pointerEvents: 'none' }}>
         <motion.div className="abs" style={{ inset: '-108px 0 -10px', background: 'rgba(247,245,241,0.82)', WebkitBackdropFilter: 'blur(14px)', backdropFilter: 'blur(14px)', borderBottom: `1px solid ${DIV}` }}
           initial={false} animate={{ opacity: scrolled ? 1 : 0 }} transition={{ duration: 0.2 }} />
@@ -519,7 +527,7 @@ export default function BookTable({ mode, onModes, dismissSheet, draft, setDraft
           onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
           <div style={{ paddingTop: 158, paddingBottom: seating ? 0 : 140 }}>
             {step === 1 && <StepWhen draft={draft} set={set} refs={refs} ctl={ctl} />}
-            {step === 2 && ok1 && <StepWhere view={view} setView={setView} result={result} mode={mode}
+            {step === 2 && ok1 && <StepWhere seat={seat} setSeat={setSeat} view={view} setView={setView} result={result} mode={mode}
               layer={layer} setLayer={setLayer} onShowFits={() => setSheet('tables')} onOptions={setSheet} draft={draft} set={set} refs={refs} ctl={ctl} />}
             {step === 3 && ok2 && <StepFor draft={draft} set={set} goStep={go} existing={existing} onCancelBooking={onCancelBooking} />}
           </div>

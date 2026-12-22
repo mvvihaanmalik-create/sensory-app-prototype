@@ -24,10 +24,15 @@ const RECS = [
   { id: 'gallery', title: 'Juniper Coffee', meta: 'Level 3 · 0.5 mi · Updated 1h ago', reason: 'Mostly fits · More crowded', photo: PHOTO.p0608 },
 ];
 
-function Recommendation({ r, onOpen, saved, onToggleSaved }) {
+function Recommendation({ r, onTables, onOpen, saved, onToggleSaved }) {
   return (
     <div onClick={onOpen} style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 8, cursor: onOpen ? 'pointer' : 'default' }}>
-      <div style={{ width: 400, height: 191, borderRadius: 8, background: `#d7d7d7 url(${r.photo}) center / cover` }} />
+      <div style={{ position:'relative', width: 400, height: 191, borderRadius: 8, background: `#d7d7d7 url(${r.photo}) center / cover` }}>
+        {onTables && <motion.button whileTap={{scale:.96}} onClick={e=>{e.stopPropagation();onTables();}}
+          style={{position:'absolute',right:12,bottom:12,borderRadius:22,display:'flex',alignItems:'center',height:44,padding:'0 16px',gap:7,background:'rgba(255,255,255,.95)',...t(15,600,SUB)}}>
+          <Ph n="armchair" size={20}/>View tables
+        </motion.button>}
+      </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: 400 }}>
         <div style={{ flex: '1 0 0', display: 'flex', flexDirection: 'column', gap: 4 }}>
           <p style={t(17, 600, INK)}>{r.title}</p>
@@ -317,7 +322,7 @@ function Filters({ value, onChange, onClose }) {
   );
 }
 
-export default function MapScreen({ places, command, onOpenVenue, onOpenSearch, savedIds = [], onToggleSaved = () => {}, onOverlay = () => {} }) {
+export default function MapScreen({ places, onTables, command, onOpenVenue, onOpenSearch, savedIds = [], onToggleSaved = () => {}, onOverlay = () => {} }) {
   const scale = useScale();
   const top = useMotionValue(SNAP.peek);
   const [state, setState] = useState('peek');
@@ -505,7 +510,16 @@ export default function MapScreen({ places, command, onOpenVenue, onOpenSearch, 
         recenter={()=>focusPoint(city,anchor===city ? startZoom : .53)}/>
     </div>
   );
-  const pins = LAYERS[sense];
+  // Keep the demo venue in one spot when switching sensory layers.
+  const tables = () => onTables(({ Sound:'sound', Light:'light', Temperature:'temp' })[sense] || 'fit');
+  const pins = LAYERS[sense].slice();
+  const fern = chip === 'All' || chip === 'Cafés';
+  if (fern) pins[2] = ({
+    None:['armchair', null], Sound:['speaker-low','#f29a3a'], Light:['lamp','#ddb65c'],
+    Temperature:['thermometer','#a7d3b5'], Crowd:['users','#f29a3a']
+  })[sense].concat(['Fern & Fable',177,1]);
+  if (chip === 'Nightlife') pins[2] = sense === 'Sound' ? LAYERS.Sound[1] : LAYERS.None[2];
+  if (sense === 'Light') pins[3] = ['ticket', '#ddb65c','Art Walk',53,1];
   return (
     <div className="abs" style={{ inset: 0, background: '#f7f5f1', overflow: 'hidden' }}>
       <div ref={mapRef} className="abs" aria-label="Map" onPointerDown={mapDown} onPointerMove={mapMove} onPointerUp={mapUp} onPointerCancel={mapUp}
@@ -516,14 +530,20 @@ export default function MapScreen({ places, command, onOpenVenue, onOpenSearch, 
 
       {/* Layer / pins: category pins by default, sense-coloured pins once a layer is on */}
       <AnimatePresence mode="popLayout">
-        {pins.map(([icon, ring, , , lvl], i) => (chip !== 'All' && SLOT_CHIP[i] !== chip) ? null : <Pin key={sense + i} i={i} icon={icon} ring={ring} level={lvl} layer={sense} view={view} />)}
+        {pins.map(([icon, ring, , , lvl], i) => (chip !== 'All' && SLOT_CHIP[i] !== chip && !(i === 2 && fern)) ? null : <Pin key={sense + i} i={i} icon={icon} ring={ring} level={lvl} layer={sense} view={view} />)}
       </AnimatePresence>
       <AnimatePresence mode="popLayout">
-        {pins.map(([, , name, lx], i) => (chip !== 'All' && SLOT_CHIP[i] !== chip) ? null : <PinLabel key={sense + 'l' + i} i={i} name={name} lx={lx} sense={sense} view={view} />)}
+        {pins.map(([, , name, lx], i) => (chip !== 'All' && SLOT_CHIP[i] !== chip && !(i === 2 && fern)) ? null : <PinLabel key={sense + 'l' + i} i={i} name={name} lx={lx} sense={sense} view={view} />)}
       </AnimatePresence>
       <AnimatePresence>
         {EXTRAS.filter((v) => chip === 'All' || v.cat === chip).map((v) => <ExtraPin key={v.id + sense} v={v} sense={sense} view={view} selected={picked === v.id} onSelect={setPicked} />)}
       </AnimatePresence>
+      {fern && <Anchored wx={218} wy={368} view={view}>
+        <motion.button aria-label="View tables at Fern & Fable" className="abs" onClick={tables}
+          style={{pointerEvents:'auto',left:0,top:0,width:44,height:44,borderRadius:22}}>
+          <span className="abs" style={{top:48,left:-41,height:44,width:126,borderRadius:22}}/>
+        </motion.button>
+      </Anchored>}
       <Anchored wx={154} wy={478} view={view}><img src={uri('you')} alt="" className="abs" style={{ left: 0, top: 0, width: 44, height: 44 }} /></Anchored>
 
       {/* Search + filter */}
@@ -589,7 +609,7 @@ export default function MapScreen({ places, command, onOpenVenue, onOpenSearch, 
         <motion.div ref={listRef} className="abs scroll" {...handlers('list')}
           style={{ inset: 'auto', left: 0, top: listTop, opacity: listOp, bottom: 0, width: 440, overflowY: state === 'peek' ? 'hidden' : 'auto', touchAction: state === 'full' || state === 'tall' ? 'pan-y' : 'none' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 24, padding: '0 20px 112px' }}>
-            {recsFor(chip).map((r, i) => <Recommendation key={chip + r.id} r={r} saved={savedIds.includes(r.id)} onToggleSaved={onToggleSaved} onOpen={r.id === 'foxy' ? onOpenVenue : undefined} />)}
+            {recsFor(chip).map((r, i) => <Recommendation key={chip + r.id} r={r} saved={savedIds.includes(r.id)} onToggleSaved={onToggleSaved} onTables={r.id === 'foxy' ? tables : undefined} onOpen={r.id === 'foxy' ? onOpenVenue : undefined} />)}
           </div>
         </motion.div>
       </motion.div>

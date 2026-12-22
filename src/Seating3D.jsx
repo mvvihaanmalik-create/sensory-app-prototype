@@ -26,7 +26,7 @@ const centered = { display: 'flex', alignItems: 'center', justifyContent: 'cente
 const pin = { ...centered, position: 'absolute', left: 0, top: 0, width: 44, height: 44, borderRadius: 22 };
 const control = { ...centered, width: 44, height: 44, borderRadius: 22 };
 
-export function Seating3D({ plan, zone, table, twilight, stateOf, tap, fallback, active, layer, markers }) {
+export function Seating3D({ plan, zone, table, twilight, seat, setSeat, stateOf, tap, fallback, active, layer, markers }) {
   const host = useRef(null);
   const view = useRef(null);
   const [{ zoomed, moved, maxZoom }, setCamera] = useState({ zoomed: false, moved: false });
@@ -34,6 +34,8 @@ export function Seating3D({ plan, zone, table, twilight, stateOf, tap, fallback,
   const preference = useReducedMotion();
   const reduce = useContext(MotionConfigContext).reducedMotion === 'always' || preference;
   const sense = layer && layer !== 'fit';
+  const selected = plan.tables.find(tb=>tb.id===table);
+  const seated = !!selected && seat != null;
   const last = useRef(null);
   const enabled = active || ready;
   useEffect(() => {
@@ -64,6 +66,11 @@ export function Seating3D({ plan, zone, table, twilight, stateOf, tap, fallback,
     last.current = { key, table };
   }, [ready, markers, table, active, plan]);
 
+  useEffect(() => {
+    if (!active || !ready || !view.current) return;
+    view.current.sit(table, seated ? seat : null);
+  }, [ready, table, seat, seated, active]);
+
   return (
     <>
       <div className="abs" aria-hidden="true" style={{ inset: 0, pointerEvents: 'none',
@@ -73,12 +80,13 @@ export function Seating3D({ plan, zone, table, twilight, stateOf, tap, fallback,
       <div className="abs" aria-hidden="true" style={{ inset: 0, pointerEvents: 'none', opacity: twilight,
         background: 'linear-gradient(155deg, #dfdcea, #f3e3dd 56%, #d9d9e8)' }} />
       <div ref={host} className="abs" role="group" tabIndex={0}
-        aria-label={zone + ' seating. Arrow keys rotate or pan, plus and minus zoom, Home resets.'}
+        aria-label={seated ? 'Table ' + table + ', seat ' + (seat+1) + '. Drag or use arrow keys to look around.' : zone + ' seating. Arrow keys rotate or pan, plus and minus zoom, Home resets.'}
         style={{ inset: 0, touchAction: 'none', cursor: 'grab', overflow: 'hidden',
           userSelect: 'none', visibility: ready ? 'visible' : 'hidden' }}>
         <canvas aria-hidden="true" style={{ width: '100%', height: '100%', display: 'block',
-          maskImage: viewportMask, WebkitMaskImage: viewportMask,
+          maskImage: seated ? 'none' : viewportMask, WebkitMaskImage: seated ? 'none' : viewportMask,
           filter: 'drop-shadow(0 9px 8px rgba(42,38,80,.2))' }} />
+        <div hidden={seated}>
         {plan.marks.filter(m => m.kind === 'icon').map(m => (
           <div key={m.icon} data-point={[m.x + 24, 44, m.y + 24]}
             style={{ ...pin, pointerEvents: 'none', flexDirection: 'column', gap: 2,
@@ -116,13 +124,31 @@ export function Seating3D({ plan, zone, table, twilight, stateOf, tap, fallback,
             </button>
           );
         })}
+        </div>
       </div>
       {!ready && <span role="status" className="abs" style={{ ...centered, ...t(14, 500), inset: 0, pointerEvents: 'none' }}>Loading {zone}…</span>}
-      <div className="abs" style={{ bottom: 16, left: 20, right: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span role="status" style={{ ...t(14, 500), flex: 1 }}>
+      {ready && seated ? (
+        <div className="abs" style={{ ...centered, top: 16, left:16, right:16, justifyContent:'space-between' }}>
+          <G as="button" r={22} on whileTap={{scale:.96}} transition={TAP}
+            onClick={()=>setSeat(null)} style={{...centered,...t(15,600),height:44,padding:'0 16px 0 10px',gap:4}}>
+            <Ph n="caret-left" size={18}/>Floor plan
+          </G>
+          <G r={22} on style={{...centered,height:44}}>
+            <button style={control} aria-label="Previous seat" onClick={()=>setSeat((seat+selected.cap-1)%selected.cap)}><Ph n="caret-left" size={18}/></button>
+            <span aria-live="polite" style={t(14,600)}>Seat {seat+1} of {selected.cap}</span>
+            <button style={control} aria-label="Next seat" onClick={()=>setSeat((seat+1)%selected.cap)}><Ph n="caret-right" size={18}/></button>
+          </G>
+        </div>
+      ) : ready && <div className="abs" style={{ bottom: 16, left: 20, right: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
+        {selected && ready ? <div style={{flex:1}}>
+          <G as="button" r={22} on whileTap={{scale:.96}} transition={TAP}
+            onClick={()=>setSeat(0)} style={{...centered,...t(15,600),height:44,padding:'0 16px',gap:7}}>
+            <Ph n="armchair" size={20}/>Seat view
+          </G>
+        </div> : <span role="status" style={{ ...t(14, 500), flex: 1 }}>
           {sense && Object.keys(markers).length ? <LayerKey values={Object.values(markers)} layer={layer} />
             : zoomed ? 'Drag to pan' : 'Drag to rotate'}
-        </span>
+        </span>}
         {moved && <G as="button" r={22} aria-label="Reset view" title="Reset view" whileTap={{ scale: .94 }}
           onClick={() => view.current?.reset()} style={control}>
           <Ph n="navigation-arrow" size={22} fill={NAVY} />
@@ -133,7 +159,7 @@ export function Seating3D({ plan, zone, table, twilight, stateOf, tap, fallback,
           <span style={{ width: 1, height: 18, background: 'rgba(94,90,126,.16)' }} />
           <button aria-label="Zoom in" disabled={maxZoom} style={{ ...control, opacity: maxZoom ? .4 : 1 }} onClick={() => view.current?.zoom(1.25)}><VIcon name="plus" size={18} /></button>
         </G>
-      </div>
+      </div>}
     </>
   );
 }

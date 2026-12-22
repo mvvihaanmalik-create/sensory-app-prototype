@@ -1,6 +1,8 @@
 // Fern & Fable, in the plan's own units. x and z follow the 2D card, y is height.
 // Decorative architecture is inferred from the venue photos, never used for booking.
 import * as THREE from 'three';
+import { chairs } from './seatPose.js';
+import { surroundings } from './surroundings.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const tau = Math.PI * 2;
@@ -8,7 +10,7 @@ const oak = '#b97950', walnut = '#76432f', brass = '#dca659', porcelain = '#fff4
 const leaves = ['#528365', '#759954', '#a5b95d', '#356952', '#688a55'];
 
 // Batch the miniature by shape, so even the individual leaves cost one draw call.
-export function furnish(plan, zone, accent) {
+export function furnish(plan, zone, accent, twilight) {
   const room = new THREE.Group();
   const geometries = {
     box: new THREE.BoxGeometry(),
@@ -90,16 +92,25 @@ export function furnish(plan, zone, accent) {
     soft(x, y - 4, z, width - 5, 5, depth - 5, walnut);
     tabletops.set(id, batches.get('soft').length);
     soft(x, y, z, width, 4, depth, '#deb083');
-    for (const sign of [-1, 1]) {
-      const count = sign === 1 ? tb.bottom : tb.top;
-      for (let i = 0; i < count; i++) {
-        const sx = x + w * ((i + .5) / count - .5), sz = z + sign * (depth / 2 - 9);
-        chair(sx, z + sign * (depth / 2 + 9), sign, tb.bar);
-        round(sx, y + 2.6, sz, 13, 1, 13, porcelain);
-        round(sx, y + 3.3, sz, 9, .6, 9, '#e8dbca');
-        box(sx + 9, y + 2.8, sz, 3, 1, 11, '#95ab91');
-        round(sx - 10, y + 5, sz - sign * 5, 4, 5, 4, '#b3d6ce');
+    for (const { x: sx, z: chairZ, sign } of chairs(tb)) {
+      const sz = chairZ - sign * 18;
+      chair(sx, chairZ, sign, tb.bar);
+      // Porcelain rim, folded napkin, fork, knife and a cup on a saucer.
+      round(sx, y + 2.55, sz, 14, .9, 14, porcelain);
+      round(sx, y + 3, sz, 10.8, .24, 10.8, '#e8dbca');
+      round(sx, y + 3.1, sz, 9.8, .25, 9.8, '#fffaf0');
+      soft(sx + 10, y + 2.55, sz, 5, .65, 12, '#82a88e');
+      box(sx + 10, y + 2.93, sz + sign * 2, 5.1, .18, 1.2, '#e1cd99');
+      for (const k of [-1,1]) {
+        round(sx + 10 + k, y + 3.3, sz, .6, 9, .6, '#edd3a2', 0, Math.PI / 2);
+        soft(sx + 10 + k, y + 3.3, sz - sign * 3.4, 1.15, .48, 3.7, brass);
       }
+      const cx = sx - 10, cz = sz - sign * 5;
+      round(cx, y + 2.5, cz, 7.6, .65, 7.6, porcelain);
+      part('pot', cx, y + 5, cz, 5.4, 4.5, 5.4, '#99bfb0');
+      round(cx, y + 7.3, cz, 5.5, .42, 5.5, porcelain);
+      round(cx, y + 7.54, cz, 4.7, .1, 4.7, '#744431');
+      oval(cx + 2.7, y + 5.3, cz, 2.8, 2.7, 1.2, '#99bfb0');
     }
     // Small bud vase and individual stems.
     const vx = x - width / 2 + 9;
@@ -285,7 +296,60 @@ export function furnish(plan, zone, accent) {
     }
     meshes.soft.instanceColor.needsUpdate = true;
   }
+  const setting = surroundings(zone, twilight);
+  room.add(setting.group);
+  // Wood grain is a single shared texture, visible at eye level only.
+  const grain = document.createElement('canvas');
+  grain.width = 768; grain.height = 384;
+  const brush = grain.getContext('2d');
+  brush.fillStyle = '#deb083';
+  brush.fillRect(0,0,768,384);
+  for (let j=0;j<4;j++){
+    const y=j*96;
+    brush.fillStyle = j%2 ? '#974f2810' : '#fff7d309';
+    brush.fillRect(0,y,768,96);
+    brush.fillStyle = '#804c322b';
+    brush.fillRect(0,y,768,1.4);
+    for(let i=0;i<62;i++){
+      const x=random()*1000-350, b=y+5+random()*86;
+      brush.strokeStyle = i%2 ? '#975e321e' : '#ffedc830';
+      brush.lineWidth = .35+random()*1.25;
+      brush.beginPath();
+      brush.moveTo(x,b);
+      brush.bezierCurveTo(x+180,b+random()*12-6,x+220,b-6,x+240+random()*300,b);
+      brush.stroke();
+    }
+  }
+  const oakMap = new THREE.CanvasTexture(grain);
+  oakMap.colorSpace = THREE.SRGBColorSpace;
+  const finish = new THREE.MeshLambertMaterial({ map:oakMap });
+  const top = new THREE.PlaneGeometry(1,1);
+  const surfaces = new THREE.InstancedMesh(top,finish,plan.tables.length);
+  const face = new THREE.Object3D();
+  face.rotation.x = -Math.PI/2;
+  plan.tables.forEach((tb,i)=>{
+    face.position.set(tb.x+14+tb.w/2,(tb.bar?44:34)+.04,tb.y+14+tb.h/2);
+    face.scale.set(tb.w*.91*.958,tb.h*.8*.958,1);
+    face.updateMatrix();
+    surfaces.setMatrixAt(i,face.matrix);
+  });
+  surfaces.receiveShadow = true;
+  room.add(surfaces);
+  surfaces.visible = false;
+  function seated(active) {
+    surfaces.visible = active;
+    setting.interior.visible = active;
+    setting.ground.visible = !active;
+    overlay.visible = !active && Object.keys(colors).length > 0;
+    if (active) {
+      // Remove selection ink and heat colors for the eye-level preview.
+      for (const index of tabletops.values()) meshes.soft.setColorAt(index, new THREE.Color('#deb083'));
+      meshes.soft.instanceColor.needsUpdate = true;
+    } else select(selected);
+  }
   function dispose() {
+    setting.dispose();
+    surfaces.dispose(); top.dispose(); finish.dispose(); oakMap.dispose();
     texture.dispose();
     overlay.geometry.dispose();
     overlay.material.dispose();
@@ -293,5 +357,5 @@ export function furnish(plan, zone, accent) {
     Object.values(geometries).forEach(g => g.dispose());
     material.dispose();
   }
-  return { room, select, paint, dispose };
+  return { room, select, paint, seated, dispose };
 }
