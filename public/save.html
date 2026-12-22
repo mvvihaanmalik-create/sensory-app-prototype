@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f7f5f1">
+<title>Save the Ambio demo</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f7f5f1;color:#2a2650;margin:0;font:17px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:grid;place-items:center;min-height:100vh;min-height:100svh}
+main{width:min(100%,410px);padding:36px 24px;text-align:center}
+h1{font-size:32px;line-height:1.18;letter-spacing:-.04em;margin:16px 0 6px}
+p{margin:0 auto 30px;color:#5e5a7e}
+button,a{display:block;width:100%;padding:16px 22px;border-radius:40px;border:0;font:inherit;font-weight:600;background:#5e5a7e;color:white;text-decoration:none;cursor:pointer;box-shadow:0 8px 20px #2a265014}
+button:disabled{opacity:.67}
+[hidden]{display:none}
+button:not([hidden])+a{background:white;color:#5e5a7e;margin-top:12px}
+#help{margin:20px auto 0;font-size:15px;max-width:300px}
+</style>
+</head>
+<body>
+<main>
+<svg aria-hidden="true" width="64" height="71" viewBox="0 0 83 92"><path d="M53.1934 50.8393C58.4038 43.4958 56.8103 32.3726 46.9094 31.5639C41.5664 31.2243 37.3242 35.4609 36.6929 40.6853C35.5264 48.2171 40.3251 50.2389 41.1745 56.4727C41.4398 58.6952 41.0998 60.9285 40.5081 63.0861C38.3459 70.7429 33.4938 76.6124 28.2635 82.1948C23.172 87.5211 16.6929 92 9.18456 92C-8.79652 92 1.42 41.295 24.2928 13.6683C38.1232 -3.03586 62.5148 -6.90823 73.3748 16.1979C81.8301 35.9286 86.4443 62.2264 79.9119 83.09C78.8887 86.2138 76.8865 89.2713 73.8185 90.6434C70.6331 92.1003 66.9201 91.9923 63.6142 90.9829C55.8359 88.6555 51.8119 80.5156 49.4727 73.0533C46.6091 65.0215 48.355 57.5037 53.1766 50.8655L53.1934 50.8393Z" fill="#255B4E"/></svg>
+<h1>Ambio demo</h1>
+<p>39 seconds · HD · 3.3 MB</p>
+<button type="button" hidden disabled>Preparing video…</button>
+<a href="/Ambio.mp4" download="Ambio.mp4">Download MP4</a>
+<p id="help" role="status">On iPhone, open the downloaded video in Files and tap Share → Save Video.</p>
+</main>
+<script>
+const button=document.querySelector('button'),hint=document.getElementById('help');
+const fallback=hint.textContent;
+async function prepare(){
+ if(!navigator.share||!navigator.canShare)return;
+ button.hidden=false;
+ hint.textContent='You can also download a copy to Files.';
+ try{
+  const response=await fetch('/Ambio.mp4');
+  if(!response.ok)throw Error();
+  const data=await response.blob();
+  if(data.size!==3295011)throw Error();
+  const file=new File([data],'Ambio.mp4',{type:'video/mp4'});
+  const options={files:[file]};
+  if(!navigator.canShare(options))throw Error();
+  button.textContent='Save or share video';
+  hint.textContent='On iPhone, choose Save Video in the share sheet to add it to Photos.';
+  button.onclick=async()=>{
+   try{await navigator.share(options)}
+   catch(error){if(error.name!=='AbortError')hint.textContent=fallback}
+  };
+  button.disabled=false;
+ }catch{button.hidden=true;hint.textContent=fallback}
+}
+prepare();
+</script>
+</body>
+</html>
