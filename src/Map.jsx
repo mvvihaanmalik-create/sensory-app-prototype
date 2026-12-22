@@ -9,6 +9,7 @@ import { FSeg, FSwitch, FRow, FHead, FCard, Any } from './settingsKit.jsx';
 import { SheetFrame } from './sheets.jsx';
 import { PLACES as SEARCH_PLACES } from './searchData.js';
 import { PHOTO } from './remainingPhotos.js';
+import { AreaMapUI, PinLayer } from './Places.jsx';
 import mapTiles from './assets/map-tiles.jpg';
 
 const INK = '#2a2650', SUB = '#5e5a7e';
@@ -23,10 +24,15 @@ const RECS = [
   { id: 'gallery', title: 'Juniper Coffee', meta: 'Level 3 · 0.5 mi · Updated 1h ago', reason: 'Mostly fits · More crowded', photo: PHOTO.p0608 },
 ];
 
-function Recommendation({ r, onOpen, saved, onToggleSaved }) {
+function Recommendation({ r, onTables, onOpen, saved, onToggleSaved }) {
   return (
     <div onClick={onOpen} style={{ width: 400, display: 'flex', flexDirection: 'column', gap: 8, cursor: onOpen ? 'pointer' : 'default' }}>
-      <div style={{ width: 400, height: 191, borderRadius: 8, background: `#d7d7d7 url(${r.photo}) center / cover` }} />
+      <div style={{ position:'relative', width: 400, height: 191, borderRadius: 8, background: `#d7d7d7 url(${r.photo}) center / cover` }}>
+        {onTables && <motion.button whileTap={{scale:.96}} onClick={e=>{e.stopPropagation();onTables();}}
+          style={{position:'absolute',right:12,bottom:12,borderRadius:22,display:'flex',alignItems:'center',height:44,padding:'0 16px',gap:7,background:'rgba(255,255,255,.95)',...t(15,600,SUB)}}>
+          <Ph n="armchair" size={20}/>View tables
+        </motion.button>}
+      </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: 400 }}>
         <div style={{ flex: '1 0 0', display: 'flex', flexDirection: 'column', gap: 4 }}>
           <p style={t(17, 600, INK)}>{r.title}</p>
@@ -73,15 +79,15 @@ const osmUrl = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
 const MINZ = 0.3, MAXZ = 3.2, REACH = 2600;
 const bounds = (s) => ({ minX: 220 - s * (220 + REACH), maxX: 220 + s * (REACH - 220), minY: 478 - s * (478 + REACH), maxY: 478 + s * (REACH - 478) });
 
-function Tiles({ view, onLoaded }) {
+function Tiles({ view, onLoaded, origin = ORIGIN }) {
   const [set, setSet] = useState({ z: Z0, x0: 0, x1: -1, y0: 0, y1: -1 });
   useEffect(() => {
     const calc = () => {
       const s = view.s.get(), vx = view.x.get(), vy = view.y.get();
       const z = Math.max(13, Math.min(19, Math.round(Z0 + Math.log2(s))));
       const size = 256 * 2 ** (Z0 - z); // tile edge in map px
-      const wx0 = -vx / s + ORIGIN[0] - size, wy0 = -vy / s + ORIGIN[1] - size;
-      const wx1 = (440 - vx) / s + ORIGIN[0], wy1 = (956 - vy) / s + ORIGIN[1];
+      const wx0 = -vx / s + origin[0] - size, wy0 = -vy / s + origin[1] - size;
+      const wx1 = (440 - vx) / s + origin[0], wy1 = (956 - vy) / s + origin[1];
       const next = { z, x0: Math.floor(wx0 / size), x1: Math.floor(wx1 / size), y0: Math.floor(wy0 / size), y1: Math.floor(wy1 / size) };
       setSet((cur) => (cur.z === next.z && cur.x0 === next.x0 && cur.x1 === next.x1 && cur.y0 === next.y0 && cur.y1 === next.y1 ? cur : next));
     };
@@ -96,7 +102,7 @@ function Tiles({ view, onLoaded }) {
     const x0 = Math.floor(set.x0 / k), x1 = Math.floor(set.x1 / k), y0 = Math.floor(set.y0 / k), y1 = Math.floor(set.y1 / k);
     for (let tx = x0; tx <= x1; tx++) for (let ty = y0; ty <= y1; ty++) {
       layers.push(<img key={`${z}/${tx}/${ty}`} className="mp-tile abs" alt="" draggable={false} src={tileUrl(z, tx, ty)} onLoad={(e) => { e.currentTarget.style.opacity = 1; onLoaded(); }} onError={(e) => { if (!e.currentTarget.dataset.fb) { e.currentTarget.dataset.fb = '1'; e.currentTarget.src = osmUrl(z, tx, ty); } }}
-        style={{ opacity: 0, transition: 'opacity .25s', left: tx * size - ORIGIN[0], top: ty * size - ORIGIN[1], width: size + 0.6, height: size + 0.6, pointerEvents: 'none' }} />);
+        style={{ opacity: 0, transition: 'opacity .25s', left: tx * size - origin[0], top: ty * size - origin[1], width: size + 0.6, height: size + 0.6, pointerEvents: 'none' }} />);
     }
   }
   return <motion.div className="abs" style={{ left: 0, top: 0, width: 0, height: 0, transformOrigin: '0 0', x: view.x, y: view.y, scale: view.s, pointerEvents: 'none' }}>{layers}</motion.div>;
@@ -316,7 +322,7 @@ function Filters({ value, onChange, onClose }) {
   );
 }
 
-export default function MapScreen({ command, onOpenVenue, onOpenSearch, savedIds = [], onToggleSaved = () => {}, onOverlay = () => {} }) {
+export default function MapScreen({ places, onTables, command, onOpenVenue, onOpenSearch, savedIds = [], onToggleSaved = () => {}, onOverlay = () => {} }) {
   const scale = useScale();
   const top = useMotionValue(SNAP.peek);
   const [state, setState] = useState('peek');
@@ -330,13 +336,32 @@ export default function MapScreen({ command, onOpenVenue, onOpenSearch, savedIds
   const g = useRef(null);
 
   // ---- map pan and zoom: drag to pan, pinch / wheel / double tap to zoom ----
-  const view = { x: useMotionValue(0), y: useMotionValue(0), s: useMotionValue(1) };
+  const city = places.city;
+  // Warm the optional 3D bundle only where the sample interior is available.
+  useEffect(()=>{
+    if (city || navigator.connection?.saveData) return;
+    const timer = setTimeout(()=>{ import('./seatingView.js').catch(()=>{}); }, 550);
+    return ()=>clearTimeout(timer);
+  },[city]);
+  const center = city && mercPx(city.lat,city.lon);
+  const origin = city ? [center[0]-220,center[1]-478] : ORIGIN;
+  // Fit the nearest results inside the space between the filters and list.
+  // In sparse areas the first venue can be several km from the city center.
+  const nearest = city && places.list[0];
+  const anchor = nearest && (places.remote || nearest.km > 1) ? nearest : city;
+  const anchorPx = anchor && mercPx(anchor.lat,anchor.lon);
+  const extent = city && Math.max(0, ...places.list.slice(0,9).map(place=>{
+    const [x,y] = mercPx(place.lat,place.lon);
+    return Math.max(Math.abs(x-anchorPx[0]), Math.abs(y-anchorPx[1])*.76);
+  }));
+  const startZoom = city ? extent ? Math.max(MINZ, Math.min(2.4,158/extent)) : .85 : 1;
+  const view = { x: useMotionValue(220*(1-startZoom)), y: useMotionValue((city?426:478)-478*startZoom), s: useMotionValue(startZoom) };
   const mapRef = useRef(null);
   const pts = useRef(new Map());
   const gest = useRef({ pan: null, pinch: null, anims: [], lastTap: 0 });
   const MW = 440, MH = 956;
   const SNAPPY = { type: 'spring', stiffness: 260, damping: 32 };
-  const clampXY = (x, y, s) => { const b = bounds(s); return [Math.min(b.maxX, Math.max(b.minX, x)), Math.min(b.maxY, Math.max(b.minY, y))]; };
+  const clampXY = (x, y, s) => { if(city) return [x,y]; const b = bounds(s); return [Math.min(b.maxX, Math.max(b.minX, x)), Math.min(b.maxY, Math.max(b.minY, y))]; };
   const stopAnims = () => { gest.current.anims.forEach((a) => a.stop()); gest.current.anims = []; };
   const local = (e) => { const r = mapRef.current.getBoundingClientRect(); const k = r.width / MW; return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; };
   const zoomAt = (fx, fy, s2, animated) => {
@@ -349,6 +374,7 @@ export default function MapScreen({ command, onOpenVenue, onOpenSearch, savedIds
   const recenterMap = () => { stopAnims(); gest.current.anims = [animate(view.s, 1, SNAPPY), animate(view.x, 0, SNAPPY), animate(view.y, 0, SNAPPY)]; };
   const startPan = (id) => { const [x, y] = [pts.current.get(id).x, pts.current.get(id).y]; gest.current.pan = { x, y, tx: view.x.get(), ty: view.y.get(), moved: false, samples: [{ t: performance.now(), x: view.x.get(), y: view.y.get() }] }; };
   const mapDown = (e) => {
+    if (city) places.pick(null);
     setPicked(null);
     stopAnims();
     const [x, y] = local(e); pts.current.set(e.pointerId, { x, y });
@@ -394,7 +420,7 @@ export default function MapScreen({ command, onOpenVenue, onOpenSearch, savedIds
     const a = P.samples[0], b = P.samples[P.samples.length - 1];
     const dt = Math.max(1, b.t - a.t); if (performance.now() - b.t > 80) return;
     const s = view.s.get();
-    const bd = bounds(s);
+    const bd = city ? {minX:-WORLD,maxX:WORLD,minY:-WORLD,maxY:WORLD} : bounds(s);
     const fly = (mv, v, min, max) => animate(mv, mv.get(), { type: 'inertia', velocity: v, min, max, power: 0.6, timeConstant: 260, bounceStiffness: 400, bounceDamping: 40 });
     G.anims = [fly(view.x, ((b.x - a.x) / dt) * 1000, bd.minX, bd.maxX), fly(view.y, ((b.y - a.y) / dt) * 1000, bd.minY, bd.maxY)];
   };
@@ -465,7 +491,41 @@ export default function MapScreen({ command, onOpenVenue, onOpenSearch, savedIds
     onPointerDown: (e) => begin(e, source), onPointerMove: move, onPointerUp: end, onPointerCancel: end,
   });
 
-  const pins = LAYERS[sense];
+  const focusPoint = (point,scale) => {
+    stopAnims();
+    const [x,y]=mercPx(point.lat,point.lon);
+    gest.current.anims = [animate(view.s,scale,SNAPPY),
+      animate(view.x,220-(x-origin[0])*scale,SNAPPY),
+      animate(view.y,410-(y-origin[1])*scale,SNAPPY)];
+  };
+  useEffect(()=>{
+    if (city && places.selected) focusPoint(places.selected,Math.max(.85,view.s.get()));
+  },[places.selected,city]);
+  useEffect(()=>{
+    if (city && nearest && !places.selected) focusPoint(anchor,startZoom);
+  },[city,nearest?.id,places.category,places.remote,places.status]);
+  if (city) return (
+    <div className="abs" style={{inset:0,overflow:'hidden',background:'#eef0ea'}}>
+      <div ref={mapRef} className="abs" aria-label={'Map of '+city.name}
+        onPointerDown={mapDown} onPointerMove={mapMove} onPointerUp={mapUp} onPointerCancel={mapUp}
+        style={{inset:0,overflow:'hidden',touchAction:'none',cursor:'grab',userSelect:'none'}}>
+        <Tiles view={view} origin={origin} onLoaded={()=>setTilesOk(true)}/>
+      </div>
+      <PinLayer places={places} view={view} origin={origin} project={mercPx}/>
+      <AreaMapUI places={places} onOpenSearch={onOpenSearch} view={view} origin={origin} world={WORLD}
+        recenter={()=>focusPoint(city,anchor===city ? startZoom : .53)}/>
+    </div>
+  );
+  // Keep the demo venue in one spot when switching sensory layers.
+  const tables = () => onTables(({ Sound:'sound', Light:'light', Temperature:'temp' })[sense] || 'fit');
+  const pins = LAYERS[sense].slice();
+  const fern = chip === 'All' || chip === 'Cafés';
+  if (fern) pins[2] = ({
+    None:['armchair', null], Sound:['speaker-low','#f29a3a'], Light:['lamp','#ddb65c'],
+    Temperature:['thermometer','#a7d3b5'], Crowd:['users','#f29a3a']
+  })[sense].concat(['Fern & Fable',177,1]);
+  if (chip === 'Nightlife') pins[2] = sense === 'Sound' ? LAYERS.Sound[1] : LAYERS.None[2];
+  if (sense === 'Light') pins[3] = ['ticket', '#ddb65c','Art Walk',53,1];
   return (
     <div className="abs" style={{ inset: 0, background: '#f7f5f1', overflow: 'hidden' }}>
       <div ref={mapRef} className="abs" aria-label="Map" onPointerDown={mapDown} onPointerMove={mapMove} onPointerUp={mapUp} onPointerCancel={mapUp}
@@ -476,14 +536,20 @@ export default function MapScreen({ command, onOpenVenue, onOpenSearch, savedIds
 
       {/* Layer / pins: category pins by default, sense-coloured pins once a layer is on */}
       <AnimatePresence mode="popLayout">
-        {pins.map(([icon, ring, , , lvl], i) => (chip !== 'All' && SLOT_CHIP[i] !== chip) ? null : <Pin key={sense + i} i={i} icon={icon} ring={ring} level={lvl} layer={sense} view={view} />)}
+        {pins.map(([icon, ring, , , lvl], i) => (chip !== 'All' && SLOT_CHIP[i] !== chip && !(i === 2 && fern)) ? null : <Pin key={sense + i} i={i} icon={icon} ring={ring} level={lvl} layer={sense} view={view} />)}
       </AnimatePresence>
       <AnimatePresence mode="popLayout">
-        {pins.map(([, , name, lx], i) => (chip !== 'All' && SLOT_CHIP[i] !== chip) ? null : <PinLabel key={sense + 'l' + i} i={i} name={name} lx={lx} sense={sense} view={view} />)}
+        {pins.map(([, , name, lx], i) => (chip !== 'All' && SLOT_CHIP[i] !== chip && !(i === 2 && fern)) ? null : <PinLabel key={sense + 'l' + i} i={i} name={name} lx={lx} sense={sense} view={view} />)}
       </AnimatePresence>
       <AnimatePresence>
         {EXTRAS.filter((v) => chip === 'All' || v.cat === chip).map((v) => <ExtraPin key={v.id + sense} v={v} sense={sense} view={view} selected={picked === v.id} onSelect={setPicked} />)}
       </AnimatePresence>
+      {fern && <Anchored wx={218} wy={368} view={view}>
+        <motion.button aria-label="View tables at Fern & Fable" className="abs" onClick={tables}
+          style={{pointerEvents:'auto',left:0,top:0,width:44,height:44,borderRadius:22}}>
+          <span className="abs" style={{top:48,left:-41,height:44,width:126,borderRadius:22}}/>
+        </motion.button>
+      </Anchored>}
       <Anchored wx={154} wy={478} view={view}><img src={uri('you')} alt="" className="abs" style={{ left: 0, top: 0, width: 44, height: 44 }} /></Anchored>
 
       {/* Search + filter */}
@@ -498,6 +564,9 @@ export default function MapScreen({ command, onOpenVenue, onOpenSearch, savedIds
       {/* Category chips */}
       <div className="abs hscroll" style={{ left: 0, top: 118, width: 440, height: 104, pointerEvents: 'auto', touchAction: 'pan-x' }}>
         <div style={{ display: 'flex', gap: 8, padding: '28px 24px 32px', width: 'max-content' }}>
+          <button className="s-pill" type="button" aria-label="Change location, Savannah" onClick={()=>places.open()}>
+            <Glass radius={22} style={{position:'relative',height:44}} contentStyle={{gap:6,padding:'0 16px'}}><Ph n="map-pin" size={18}/>Savannah</Glass>
+          </button>
           {CHIPS.map((c) => {
             const on = chip === c;
             return (
@@ -546,7 +615,7 @@ export default function MapScreen({ command, onOpenVenue, onOpenSearch, savedIds
         <motion.div ref={listRef} className="abs scroll" {...handlers('list')}
           style={{ inset: 'auto', left: 0, top: listTop, opacity: listOp, bottom: 0, width: 440, overflowY: state === 'peek' ? 'hidden' : 'auto', touchAction: state === 'full' || state === 'tall' ? 'pan-y' : 'none' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 24, padding: '0 20px 112px' }}>
-            {recsFor(chip).map((r, i) => <Recommendation key={chip + r.id} r={r} saved={savedIds.includes(r.id)} onToggleSaved={onToggleSaved} onOpen={r.id === 'foxy' ? onOpenVenue : undefined} />)}
+            {recsFor(chip).map((r, i) => <Recommendation key={chip + r.id} r={r} saved={savedIds.includes(r.id)} onToggleSaved={onToggleSaved} onTables={r.id === 'foxy' ? tables : undefined} onOpen={r.id === 'foxy' ? onOpenVenue : undefined} />)}
           </div>
         </motion.div>
       </motion.div>

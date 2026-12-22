@@ -1,3 +1,4 @@
+import { LocationButton, Categories as AreaCategories, VenueResults } from './Places.jsx';
 import { Ph } from './phosphor.jsx';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useTransform } from 'motion/react';
@@ -321,7 +322,7 @@ function RankingRow({ top, n, name, meta, level, onClick, photo, wordmark }) {
   );
 }
 
-export default function Home({ onOpenMap, onOpenSearch, onOpenVenue, onOpenPage, onOpenModes, modeLabel = 'Study mode', onScroll, scrollTopKey, reduceMotion, pull, onDiscover, pullOn = true, onOpenSaved, onOpenExplore, exploreLiked, scene = 'morning', dark = false, onStepScene }) {
+export default function Home({ places, onPick, onOpenMap, onOpenSearch, onOpenVenue, onOpenPage, onOpenModes, modeLabel = 'Study mode', onScroll, scrollTopKey, reduceMotion, pull, onDiscover, pullOn = true, onOpenSaved, onOpenExplore, exploreLiked, scene = 'morning', dark = false, onStepScene }) {
   const sc = SCENES.find((x) => x.id === scene) || SCENES[0];
   const sub = sc.sub, left = sub ? 24 : 23;
   const promo = sc.promo || { tag: 'Quiet hour', title: 'The Sentient', detail: '2 – 4 pm · 10% off pastries' };
@@ -338,9 +339,9 @@ export default function Home({ onOpenMap, onOpenSearch, onOpenVenue, onOpenPage,
     <motion.div className="abs" style={{ inset: 0, y: pull, overflow: 'hidden', background: dark ? '#0e1119' : '#f7f5f1', borderTopLeftRadius: r, borderTopRightRadius: r, boxShadow: sh, zIndex: 1, userSelect: 'none', WebkitUserSelect: 'none' }} onDragStart={(e) => e.preventDefault()}>
     <div ref={scrollRef} className="scroll" style={{ background: dark ? '#0e1119' : '#f7f5f1' }} onScroll={(e) => onScroll?.(e.currentTarget.scrollTop)}>
       <DK.Provider value={dark}>
-      <div className={dark ? 'home-dk' : undefined} style={{ position: 'relative', width: 440, height: 2500 + off }}>
+      <div className={dark ? 'home-dk' : undefined} style={{ position: 'relative', width: 440, height: places.city ? 'auto' : 2500 + off }}>
         <Hero reduce={reduceMotion} pull={pull} scene={sc} />
-        <p className="abs nowrap" style={{ left: 24, top: 59, fontSize: 15, fontWeight: 500, color: sc.dark ? 'rgba(255,255,255,0.8)' : INK2 }}>Savannah, GA</p>
+        <LocationButton places={places} style={{position:'absolute',left:24,top:48,maxWidth:220,color:sc.dark?'#fff':INK2}}/>
         <motion.button className="abs nowrap" onClick={onOpenModes} whileTap={{ scale: 0.95 }} transition={GENTLE}
           style={{ right: 22, top: 56, height: 44, padding: '0 16px', borderRadius: 999, ...lightGlass, fontSize: 15, fontWeight: 500, color: INK }}>
           {pill}
@@ -356,6 +357,11 @@ export default function Home({ onOpenMap, onOpenSearch, onOpenVenue, onOpenPage,
           <span className="abs" style={{ left: 12, top: 12, display: 'block' }}><Ph n="bookmark-simple" size={24} fill={sc.dark ? '#fff' : INK} /></span>
         </motion.button>
 
+        {places.city ? <div className={'loc-home'+(dark?' dk-screen':'')}>
+          <div className="loc-home-title"><h2>Nearby</h2><button onClick={onOpenMap}><Ph n="map-pin" size={19}/>View map</button></div>
+          <AreaCategories places={places}/>
+          <VenueResults places={places} onPick={onPick}/>
+        </div> : <>
         <Categories onOpen={onOpenPage} />
         <SectionHeader top={421.17} title="For you" />
         <ForYouStack onOpenVenue={onOpenVenue} reduceMotion={reduceMotion} />
@@ -384,6 +390,7 @@ export default function Home({ onOpenMap, onOpenSearch, onOpenVenue, onOpenPage,
           </motion.button>
         </div>
         </div>
+        </>}
       </div>
       </DK.Provider>
     </div>

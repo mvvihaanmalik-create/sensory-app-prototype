@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AnimatePresence, animate, motion, MotionConfig, useMotionValue, useIsPresent } from 'motion/react';
 import Home from './Home.jsx';
+import { usePlaces, CityPicker, NearbySearch } from './Places.jsx';
 import ExplorePost from './Explore.jsx';
 import MapScreen from './Map.jsx';
 import Profile from './Profile.jsx';
@@ -9,6 +10,7 @@ import Search from './Search.jsx';
 import Onboarding, { ONBOARDING_STEPS } from './Onboarding.jsx';
 import DiscoverLayer, { SCREEN_H, OPEN_SPRING, CLOSE_SPRING } from './Discover.jsx';
 import Venue from './Venue.jsx';
+import { DEMO_DATE, validSlot } from './seatingData.js';
 import BookTable, { BookingConfirmed, emptyDraft, slotsFor, DATES } from './BookTable.jsx';
 import WriteReview from './WriteReview.jsx';
 import SenseReviews from './SenseReviews.jsx';
@@ -92,9 +94,11 @@ const VIEWS = [
 const START = (() => {
   try {
     const nav = performance.getEntriesByType('navigation')[0];
-    if (PHONE && nav && nav.type === 'reload') history.replaceState(null, '', location.pathname + location.search);
+    if (PHONE && nav && nav.type === 'reload' && !['#locations','#seat-view'].includes(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   } catch (_) {}
   const h = (location.hash || '').slice(1);
+  if (h === 'seat-view') return 'book-2';
+  if (h === 'locations') return 'home';
   return VIEWS.some((v) => v.id === h) ? h : 'onboarding';
 })();
 const ONB_VIEWS = VIEWS.filter((v) => v.id.startsWith('onboarding')).map((v) => v.id);
@@ -107,7 +111,7 @@ function ScreenLayer({ screen, children, dk }) {
 const MODE_VIEWS = ['modes', 'edit-study', 'edit-party', 'add-mode'];
 const HOME_VIEWS = [...PAGE_IDS, ...MODE_VIEWS, 'sort-sound', 'discover', 'explore-post', ...ONB_VIEWS];
 const VENUE_VIEWS = ['venue', 'venue-reviews', 'sense', 'review', 'book', 'book-2', 'book-3', 'confirmed'];
-const SAMPLE_DRAFT = { ...emptyDraft(), guests: 2, date: 0, time: '5:30 PM', zone: 'Patio', table: 4, comfort: ['Away from speakers'] };
+const SAMPLE_DRAFT = { ...emptyDraft(), guests: 2, date: DEMO_DATE, time: '5:30 PM', zone: 'Patio', table: 4, comfort: ['Away from speakers'] };
 const toBooking = (d) => ({ ...d, crowd: slotsFor(d.date, d.guests).find((s) => s.time === d.time).crowd, dayShort: DATES[d.date].short, dayLong: DATES[d.date].long });
 const flowOf = (id) => (id.startsWith('book') ? 'book' : ['review', 'confirmed'].includes(id) ? id : null);
 const SHEET_UP = { initial: { y: 956 }, animate: { y: 0 }, exit: { y: 956 } };
@@ -115,6 +119,8 @@ const SHEET_UP = { initial: { y: 956 }, animate: { y: 0 }, exit: { y: 956 } };
 export default function App() {
   const { s: scale, top: cropTop, bottom: cropBottom } = useFitScale();
   const initial = START;
+  const places = usePlaces(location.hash === '#locations');
+  const locating = places.picker !== null;
   const [screen, setScreen] = useState(SEARCH_ROUTES.includes(initial) ? 'search' : initial.startsWith('map') ? 'map' : VENUE_VIEWS.includes(initial) || HOME_VIEWS.includes(initial) ? 'home' : initial);
   const [searchRoute, setSearchRoute] = useState(SEARCH_ROUTES.includes(initial) ? initial : 'search');
   const [page, setPage] = useState(PAGE_IDS.includes(initial) || initial === 'sort-sound' ? (initial === 'sort-sound' ? 'cafes' : initial) : null);
@@ -134,13 +140,15 @@ export default function App() {
   const [exploreFollow,setExploreFollow]=useState(false),[exploreReplies,setExploreReplies]=useState([]);
   const openExplore = () => { setExploreOpen(true); try { history.replaceState(null, '', '#explore-post'); } catch (_) {} };
   const closeExplore = () => { setExploreOpen(false); try { history.replaceState(null, '', '#home'); } catch (_) {} };
+  const [directSeat] = useState(initial === 'book-2' && location.hash === '#seat-view');
+  const [mapLayer,setMapLayer] = useState('fit');
   const [venueOpen, setVenueOpen] = useState(VENUE_VIEWS.includes(initial));
   const [flow, setFlow] = useState(flowOf(initial));
   const [bookStep, setBookStep] = useState(initial === 'book-2' ? 2 : initial === 'book-3' ? 3 : 1);
   const [sense, setSense] = useState(initial === 'sense' ? 'sound' : null);
   const [reviewsCmd, setReviewsCmd] = useState(0);
   const [venueTab, setVenueTab] = useState(initial === 'venue-reviews' || initial === 'review' ? 'reviews' : 'overview');
-  const [draft, setDraft] = useState(['confirmed', 'book-3'].includes(initial) ? SAMPLE_DRAFT : initial === 'book-2' ? { ...SAMPLE_DRAFT, table: null, comfort: [] } : emptyDraft());
+  const [draft, setDraft] = useState(directSeat || ['confirmed', 'book-3'].includes(initial) ? SAMPLE_DRAFT : initial === 'book-2' ? { ...SAMPLE_DRAFT, table: null, comfort: [] } : emptyDraft());
   const [booking, setBooking] = useState(initial === 'confirmed' ? toBooking(SAMPLE_DRAFT) : null);
   const [mine, setMine] = useState(null);
   const [toast, setToast] = useState(null);
@@ -150,6 +158,14 @@ export default function App() {
   const openVenue = () => { setVenueOpen(true); setVenueTab('overview'); setVenueScroll(0); setFlow(null); setSense(null); };
   const closeVenue = () => { if (screen === 'search') { try { history.replaceState(null, '', '#' + searchRoute); } catch (_) {} } setVenueOpen(false); setFlow(null); setSense(null); setVenueScroll(0); };
   const reserve = () => { if (booking) setFlow('confirmed'); else { setBookStep(1); setFlow('book'); } };
+  const openTables = layer => {
+    if (booking) { setFlow('confirmed'); return; }
+    setMapLayer(layer);
+    setDraft(d => validSlot(d) ? d : {...SAMPLE_DRAFT, table:null, comfort:[]});
+    setBookStep(2);
+    setFlow('book');
+  };
+  const fromMap = screen === 'map' && !venueOpen;
   const [mapOverlay, setMapOverlay] = useState(false);
   const [profileOverlay, setProfileOverlay] = useState(false);
   const [sheetCmd, setSheetCmd] = useState(initial.startsWith('map-') && initial !== 'map-half' ? { state: initial.slice(4), n: 0 } : null);
@@ -185,7 +201,10 @@ export default function App() {
     if (!fromSaved) setProfileStart(null);
     setNavigationRequest(n => n + 1);
     if (screen === 'search' && to !== 'search') { setSearchRoute('search'); try { history.replaceState(null, '', '#' + (to === 'map' ? 'map-half' : to)); } catch (_) {} }
-    if (to === 'home') setHomeTop((n) => n + 1);
+    if (to === 'home') {
+      setHomeTop((n) => n + 1);
+      if (places.city && places.query) places.update('');
+    }
     if (discoverOpen) closeDiscover();
     setExploreOpen(false);
     if (page) setPage(null);
@@ -199,10 +218,17 @@ export default function App() {
   // Home / Map "Search places": land on Search with the field focused so the keyboard comes up in the same tap
   const searchFocus = useRef(null);
   const openSearchTyping = () => { flushSync(() => { nav('search'); navigateSearch('search'); }); searchFocus.current?.(); };
+  const chooseCity = city => {
+    places.switchCity(city);
+    const dest = screen === 'map' ? 'map' : 'home';
+    nav(dest);
+    try { history.replaceState(null,'',dest === 'map' ? '#map-half' : '#home'); } catch {}
+  };
+  const openPin = place => { places.pick(place); nav('map'); };
   const openSearchVenue = () => { openVenue(); try { history.replaceState(null, '', '#venue'); } catch (_) {} };
   // Back swipe (browser / iOS edge swipe) returns to the previous screen. In-app navigation keeps its own stack of
   // screen states; one guard history entry is kept while there is somewhere to go back to, and popping it restores the last state.
-  const atHome = screen === 'home' && !venueOpen && !flow && !sense && !page && !sortSheet && !modesOpen && !editing && !exploreOpen && !discoverOpen;
+  const atHome = !locating && screen === 'home' && !venueOpen && !flow && !sense && !page && !sortSheet && !modesOpen && !editing && !exploreOpen && !discoverOpen;
   const armed = useRef(false);
   const goHome = () => {
     setVenueOpen(false); setFlow(null); setSense(null); setVenueScroll(0); setPage(null); setSortSheet(null); setModesOpen(false); setEditing(null);
@@ -227,9 +253,20 @@ export default function App() {
     if (!top || !sameSnap(top, snap)) st.push(snap);
     else st[st.length - 1] = snap;
   });
+  const dismissSeatingSheet = useRef(null);
   const backRef = useRef(null);
   backRef.current = () => {
     armed.current = false;
+    if (locating || (screen === 'map' && places.selected && !venueOpen)) {
+      if (locating) places.close(); else places.pick(null);
+      try { history.pushState({ guard: true }, '', location.href); armed.current = true; } catch {}
+      return;
+    }
+    if (flow === 'book' && !editing && !modesOpen && dismissSeatingSheet.current) {
+      dismissSeatingSheet.current();
+      try { history.pushState({ guard: true }, '', location.href); armed.current = true; } catch (_) {}
+      return;
+    }
     if (onboarding) { try { history.pushState({ guard: true }, '', location.href); armed.current = true; } catch (_) {} return; }
     const st = stack.current;
     if (st.length < 2) { if (!atHome) goHome(); return; }
@@ -324,17 +361,19 @@ export default function App() {
               <div className="btn" style={{ left: -3, top: 334, height: 64 }} />
               <div className="btn" style={{ right: -3, top: 290, height: 104 }} />
               <div className="screen" ref={viewportRef}>
+                <div style={{ display: 'contents' }} aria-hidden={flow === 'book' || locating || undefined} inert={flow === 'book' || locating ? '' : undefined}>
                 <div className="abs" style={{ inset: 0, display: screen === 'home' ? 'block' : 'none' }} aria-hidden={screen !== 'home'}>
-                    {<DiscoverLayer pull={pull} open={discoverOpen} onClose={closeDiscover} mode={activeM} decided={decided}
+                    {!places.city && <DiscoverLayer pull={pull} open={discoverOpen} onClose={closeDiscover} mode={activeM} decided={decided}
                       onDecide={(id, d) => setDecided((m) => ({ ...m, [id]: d }))} onShowPassed={showPassed} onOpenVenue={openVenue} blocked={venueOpen || !!sense || !!flow} />}
-                    {<Home pull={pull} onOpenExplore={openExplore} exploreLiked={exploreLiked} pullOn={screen === 'home' && !discoverOpen && !exploreOpen} onDiscover={() => setDiscoverOpen(true)} onOpenMap={() => nav('map')} onOpenSearch={openSearchTyping} onOpenVenue={openVenue} onOpenPage={setPage} onOpenSaved={() => { nav('profile', true); setProfileStart('collections'); }} onOpenModes={() => setModesOpen(true)} modeLabel={modeLabel(activeM)} onScroll={setHomeScroll} scrollTopKey={homeTop} reduceMotion={reduceMotion} scene={scene} dark={darkTheme} onStepScene={stepScene} />}
+                    <Home places={places} onPick={openPin} pull={pull} onOpenExplore={openExplore} exploreLiked={exploreLiked} pullOn={!places.city && screen === 'home' && !discoverOpen && !exploreOpen} onDiscover={() => setDiscoverOpen(true)} onOpenMap={() => nav('map')} onOpenSearch={openSearchTyping} onOpenVenue={openVenue} onOpenPage={setPage} onOpenSaved={() => { nav('profile', true); setProfileStart('collections'); }} onOpenModes={() => setModesOpen(true)} modeLabel={modeLabel(activeM)} onScroll={setHomeScroll} scrollTopKey={homeTop} reduceMotion={reduceMotion} scene={scene} dark={darkTheme} onStepScene={stepScene} />
                 </div>
                 <AnimatePresence>{!['home', 'search'].includes(screen) && <ScreenLayer key={screen} screen={screen} dk={darkTheme}>
-                  {screen === 'map' && <MapScreen command={sheetCmd} onOpenVenue={openVenue} onOpenSearch={openSearchTyping} savedIds={Object.keys(decided).filter(id => decided[id] === 'save')} onToggleSaved={toggleSaved} onOverlay={setMapOverlay} />}
+                  {screen === 'map' && <MapScreen onTables={openTables} key={places.city?.id || 'demo'} places={places} command={sheetCmd} onOpenVenue={openVenue} onOpenSearch={openSearchTyping} savedIds={Object.keys(decided).filter(id => decided[id] === 'save')} onToggleSaved={toggleSaved} onOverlay={setMapOverlay} />}
                   {screen === 'profile' && <Profile startPage={profileStart} onExitToHome={() => nav('home')} onTheme={setDarkTheme} onScroll={setHomeScroll} savedCount={savedCount} savedPlaces={savedPlaces} modes={modes} activeId={activeMode} onPickMode={setActiveMode} onEditMode={id => editMode(id, 'profile')} onAddMode={() => editMode('new', 'profile')} onOpenVenue={openVenue} onOpenPost={openExplore} booking={booking || toBooking(SAMPLE_DRAFT)} onOverlay={setProfileOverlay} />}
                 </ScreenLayer>}</AnimatePresence>
                 <motion.div className={darkTheme ? 'abs dk-screen' : 'abs'} style={{ inset: 0, display: screen === 'search' ? 'block' : 'none' }} aria-hidden={screen !== 'search'} initial={false} animate={{ opacity: screen === 'search' ? 1 : 0 }} transition={GENTLE}>
-                  <Search route={searchRoute} active={screen === 'search' && !venueOpen} shown={screen === 'search'} onNavigate={navigateSearch} onBack={backSearch} onOpenVenue={openSearchVenue} hasSaved={decided.foxy === 'save'} activeMode={activeM} booking={booking} focusRef={searchFocus} />
+                  {places.city ? <NearbySearch places={places} focusRef={searchFocus} onPick={openPin}/> :
+                    <Search places={places} route={searchRoute} active={screen === 'search' && !venueOpen} shown={screen === 'search'} onNavigate={navigateSearch} onBack={backSearch} onOpenVenue={openSearchVenue} hasSaved={decided.foxy === 'save'} activeMode={activeM} booking={booking} focusRef={searchFocus} />}
                 </motion.div>
                 {exploreOpen && <ExplorePost onBack={closeExplore} onOpenVenue={openVenue} liked={exploreLiked} setLiked={setExploreLiked} saved={exploreSaved} setSaved={setExploreSaved} follow={exploreFollow} setFollow={setExploreFollow} replies={exploreReplies} setReplies={setExploreReplies}/>}
                 <AnimatePresence>
@@ -358,15 +397,17 @@ export default function App() {
                     </motion.div>
                   )}
                 </AnimatePresence>
+                </div>
                 <AnimatePresence>
                   {flow && (
-                    <motion.div key="flow" className="abs" style={{ inset: 0, zIndex: 44, overflow: 'hidden', borderRadius: 0 }}
-                      {...SHEET_UP} transition={{ type: 'spring', stiffness: 240, damping: 30 }}>
+                    <motion.div key="flow" inert={flow === 'book' && (modesOpen || editing) ? '' : undefined} className="abs" style={{ inset: 0, zIndex: 44, overflow: 'hidden', borderRadius: 0 }}
+                      {...(fromMap && !reduceMotion ? {initial:{scale:.62,opacity:0},animate:{scale:1,opacity:1},exit:{scale:.62,opacity:0}} : SHEET_UP)}
+                      transition={{ type:'spring', stiffness:240,damping:30 }}>
                       <AnimatePresence initial={false}>
                         <motion.div key={flow} className="abs" style={{ inset: 0 }}
                           initial={{ opacity: 0, x: flow === 'confirmed' ? 40 : -40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: flow === 'confirmed' ? -40 : 40 }}
                           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
-                          {flow === 'book' && <BookTable draft={draft} setDraft={setDraft} existing={!!booking} step={bookStep} setStep={setBookStep}
+                          {flow === 'book' && <BookTable fromMap={fromMap} initialLayer={fromMap ? mapLayer : 'fit'} startSeated={directSeat && bookStep === 2 && draft.table === SAMPLE_DRAFT.table} dismissSheet={dismissSeatingSheet} mode={activeM} onModes={() => setModesOpen(true)} draft={draft} setDraft={setDraft} existing={!!booking} step={bookStep} setStep={setBookStep}
                             onClose={() => setFlow(booking ? 'confirmed' : null)}
                             onCancelBooking={() => { setBooking(null); setDraft(emptyDraft()); setFlow(null); }}
                             onBooked={(b) => { setBooking(b); setFlow('confirmed'); }} />}
@@ -418,8 +459,11 @@ export default function App() {
                   )}
                 </AnimatePresence>
                 <div className="abs" style={{ inset: 0, zIndex: 60, pointerEvents: 'none' }}><Toast text={note} icon={note && /Only|later/.test(note) ? 'info' : 'check'} /></div>
+                <AnimatePresence>{locating && <CityPicker places={places} choose={chooseCity}/>}</AnimatePresence>
                 {!PHONE && <StatusBar pull={pull} light={screen === 'home' && SCENES.find((x) => x.id === scene)?.dark && homeScroll <= 24 && !(venueOpen || exploreOpen || modesOpen || editing || flow || sense || page || onboarding)} shade={screen === 'search' && !venueOpen ? 0 : flow || sense ? 0 : venueOpen ? (venueScroll > 270 ? 1 : 0) : screen !== 'map' && homeScroll > 24 ? 1 : 0} />}
-                <TabBar dark={darkTheme && ['home', 'search', 'map', 'profile'].includes(screen)} active={screen} onNav={to => { nav(to); if (to === 'search') navigateSearch(searchRoute); }} top={typing || exploreOpen || venueOpen || modesOpen || editing || (screen === 'map' && mapOverlay) || (screen === 'profile' && profileOverlay) || (screen === 'search' && ['search-filters','search-place'].includes(searchRoute)) ? 1000 : page ? TAB_TOP.home : TAB_TOP[screen]} yMV={screen === 'home' ? pull : undefined} />
+                <div style={{ display: 'contents' }} aria-hidden={flow === 'book' || locating || undefined} inert={flow === 'book' || locating ? '' : undefined}>
+                <TabBar dark={darkTheme && ['home', 'search', 'map', 'profile'].includes(screen)} active={screen} onNav={to => { nav(to); if (to === 'search') navigateSearch(searchRoute); }} top={typing || flow || exploreOpen || venueOpen || modesOpen || editing || (screen === 'map' && mapOverlay) || (screen === 'profile' && profileOverlay) || (screen === 'search' && ['search-filters','search-place'].includes(searchRoute)) ? 1000 : page ? TAB_TOP.home : TAB_TOP[screen]} yMV={screen === 'home' ? pull : undefined} />
+                </div>
                 {!PHONE && <div className="abs" style={{ left: 150, top: editing || (screen === 'home' && discoverOpen) ? 935 : 943, width: 140, height: 5, borderRadius: 3, background: screen === 'home' && discoverOpen ? '#2a2650' : screen === 'map' ? 'rgba(20,24,31,0.85)' : '#14181f', zIndex: 55 }} />}
                 {!PHONE && <div className="island" />}
               </div>
@@ -430,4 +474,3 @@ export default function App() {
     </MotionConfig>
   );
 }
-

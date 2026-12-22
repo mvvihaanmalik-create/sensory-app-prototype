@@ -1,0 +1,53 @@
+.loc-change,.loc-picker form,.loc-cats,.loc-row,.loc-handle,.loc-directions,.loc-kind,.loc-pin,.loc-center,.loc-icon,.loc-home-title,.loc-other {display:flex;align-items:center}
+.loc-map-city .loc-change::after{content:'';position:absolute;inset:0;border-radius:26px}
+.loc-change{min-width:0;gap:6px;height:44px;font-size:15px;font-weight:500}
+.loc-change span,.loc-name strong,.loc-name small,.loc-detail h2,.loc-detail p{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block}
+.loc-picker,.loc-panel,.loc-home,.loc-other,.loc-find,.loc-center,.loc-pin{color:#2a2650}
+.loc-picker{padding:32px 24px;outline:none}
+.loc-picker h2,.loc-detail h2,.loc-home h2{font-size:22px;font-weight:600;line-height:28px;letter-spacing:-.35px}
+.loc-picker form{gap:12px;margin-top:24px}
+.loc-picker input{border:none;background:none;min-width:0;flex:1;outline:none;font:500 16px Figtree,sans-serif;color:inherit}
+.loc-picker input::placeholder{color:#5e5a7e}
+.loc-go,.loc-directions{border-radius:26px;height:52px;padding:0 19px;font-weight:600;font-size:16px;color:white;background:#2a2650}
+.loc-go:disabled{opacity:.4;cursor:default}
+.loc-choices.scroll{inset:160px 24px 0;padding-bottom:54px}
+.loc-choices h3{font-weight:600;font-size:16px;margin:12px 0 4px}
+.loc-row{width:100%;min-height:78px;gap:14px;text-align:left;border-bottom:1px solid #5e5a7e15}
+.loc-name{flex:1;min-width:0}
+.loc-name strong{font-size:17px;font-weight:600;line-height:23px}
+.loc-name small,.loc-detail p,.loc-kind,.loc-choices p,.loc-list p{font-size:15px;color:#5e5a7e;line-height:21px;font-weight:500}
+.loc-name small{margin-top:3px;font-size:14px}
+.loc-icon{width:44px;height:44px;border-radius:22px;justify-content:center;background:#e7e5f0}
+.loc-icon.coffee{background:#f3e2c9}.loc-icon.fork-knife{background:#dcebe3}.loc-icon.martini{background:#f1dfe5}
+.loc-source{display:inline-block;color:#5e5a7e;font-size:13px;margin:18px 0}
+.loc-choices p,.loc-list p{padding:18px 0}
+.loc-choices p button,.loc-list p button,.loc-home-title button{color:#2a2650;font-weight:600;min-height:44px}
+.loc-choices p button,.loc-list p button{text-decoration:underline}
+.loc-cats{gap:8px;justify-content:space-between;width:392px}
+.loc-cats .s-pill{flex:1 1 auto;width:auto}
+.loc-cats .s-pill .glass{display:flex;justify-content:center}
+.loc-cats .s-pill.selected .g-bg{background:#e7e5f0}
+.loc-cats .s-pill.selected{box-shadow:inset 0 0 0 1px #2a26502e}
+.loc-home{position:relative;padding:336px 24px 122px;pointer-events:none}
+.loc-home>*{pointer-events:auto}
+.loc-home-title{justify-content:space-between;margin-bottom:12px}
+.loc-home-title button{display:flex;gap:6px;align-items:center;font-size:15px}
+.loc-home .loc-list{margin-top:18px}
+.loc-home.dk-screen{color:#2a2650}
+.loc-search .s-search{width:392px;top:100px}
+.loc-other{gap:8px;font-weight:600;font-size:15px;min-height:44px;text-align:left;overflow-wrap:anywhere}
+.loc-pin,.loc-find,.loc-center{position:absolute;background:#fff;border-radius:24px;box-shadow:0 4px 12px #2a265024;justify-content:center}
+.loc-pin{height:44px;width:44px;transform:translate(-50%,-50%);border:1.5px solid white}
+.loc-pin[aria-pressed=true]{background:#2a2650;color:white}
+.loc-find{top:208px;left:50%;transform:translateX(-50%);height:44px;padding:0 18px;font-weight:600;font-size:15px}
+.loc-panel{position:absolute;left:0;right:0;bottom:0;border-radius:32px 32px 0 0;background:#f7f5f1;box-shadow:0 -4px 22px #2a26501c}
+.loc-center{right:24px;top:-66px;height:48px;width:48px}
+.loc-handle{justify-content:space-between;font-size:19px;font-weight:600;height:78px;padding:6px 24px 0;width:100%}
+.loc-panel:before{content:'';position:absolute;top:11px;left:200px;height:5px;width:40px;border-radius:5px;background:#2a26502e;pointer-events:none}
+.loc-credit{position:absolute;left:8px;bottom:201px;padding:3px 6px;background:#fffffff2;border-radius:6px;color:#5e5a7e}
+.loc-credit,.loc-credit a{margin:0;font-size:12px;color:#5e5a7e}
+.loc-detail{padding:28px 24px 0}
+.loc-kind{gap:6px;margin-bottom:10px}
+.loc-detail h2{margin-bottom:6px}
+.loc-directions{width:max-content;gap:8px;text-decoration:none;margin-top:18px}
+.loc-picker button:focus-visible,.loc-pin:focus-visible,.loc-change:focus-visible,.loc-row:focus-visible{outline:2px solid #5e5a7e;outline-offset:2px}

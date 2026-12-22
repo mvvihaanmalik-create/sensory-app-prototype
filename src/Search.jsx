@@ -4,6 +4,7 @@ import { Glass, GENTLE } from './ui.jsx';
 import { searchAssets } from './searchAssets.js';
 import { SEARCH_GROUPS, PLACES, searchPlaces } from './searchData.js';
 import { AdjustSearchPage, ADJUST_DEFAULT } from './SettingsPages.jsx';
+import { Ph } from './phosphor.jsx';
 import './search.css';
 
 const CHIPS = [['All', 61], ['Made for you', 133], ['Moods', 89], ['Activities', 107], ['Events', 89]];
@@ -23,7 +24,7 @@ function SheetLayer({ children }) {
   return <motion.div className="s-overlay" aria-hidden={!present || undefined} style={{ pointerEvents: present ? 'auto' : 'none' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={GENTLE}>{children}</motion.div>;
 }
 
-export default function Search({ route, active, shown = true, onNavigate, onBack, onOpenVenue, hasSaved = false, activeMode, booking, focusRef }) {
+export default function Search({ places, route, active, shown = true, onNavigate, onBack, onOpenVenue, hasSaved = false, activeMode, booking, focusRef }) {
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('All');
   const [category, setCategory] = useState('');
@@ -112,7 +113,7 @@ export default function Search({ route, active, shown = true, onNavigate, onBack
       <motion.button className="s-filter" type="button" aria-label={filters.length ? `Filters, ${filters.length} active` : 'Filters'} onClick={openFilters} whileTap={{ scale: .94 }} transition={GENTLE}>
         <Glass radius={26} style={{ inset: 0 }} contentStyle={{ justifyContent: 'center' }}><img src={searchAssets.imgFilters} width="22" height="22" alt="" /></Glass>{filters.length > 0 && <span className="s-badge">{filters.length}</span>}
       </motion.button>
-      <nav className="s-chips hscroll" aria-label="Search categories"><div>{CHIPS.map(([label, width]) => <Pill key={label} selected={group === label} aria-pressed={group === label} style={{ width }} onClick={e => { chooseGroup(label); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduce ? 'instant' : 'smooth' }); }}>{label}</Pill>)}</div></nav>
+      <nav className="s-chips hscroll" aria-label="Search categories"><div><Pill onClick={()=>places.open()} aria-label="Change location, Savannah"><Ph n="map-pin" size={18} style={{marginRight:6}}/>Savannah</Pill>{CHIPS.map(([label, width]) => <Pill key={label} selected={group === label} aria-pressed={group === label} style={{ width }} onClick={e => { chooseGroup(label); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduce ? 'instant' : 'smooth' }); }}>{label}</Pill>)}</div></nav>
 
       <div ref={browseRef} className="s-viewport scroll" style={{ display: underlying === 'search' ? 'block' : 'none' }} aria-label="Browse search categories">
         <motion.div className="s-groups" layout transition={GENTLE}>
@@ -127,6 +128,7 @@ export default function Search({ route, active, shown = true, onNavigate, onBack
       <div ref={resultsRef} className="s-viewport scroll" style={{ display: underlying === 'search-results' ? 'block' : 'none' }} aria-label="Search results">
         <motion.div className="s-results" layout transition={GENTLE}>
           <div className="s-results-heading"><button type="button" className="s-back" aria-label="Back to browse" onClick={goBack}>‹</button><div><h2>{category || (query.trim() ? `“${query.trim()}”` : 'Search')}</h2><p role="status">{results.length} {results.length === 1 ? 'match' : 'matches'} in Savannah</p></div></div>
+          {query.trim().length>=2 && <button className="loc-other" onClick={()=>places.open(query.trim())}>Find “{query.trim()}” as a location</button>}
           {(category || filters.length > 0) && <div className="s-active-filters">{category && <Pill selected onClick={() => setCategory('')} aria-label={`Remove ${category}`}>{category} ×</Pill>}{filters.map(f => <Pill key={f} selected onClick={() => removeFilter(f)} aria-label={`Remove ${f}`}>{f} ×</Pill>)}</div>}
           <AnimatePresence initial={false} mode="popLayout">{(underlying === 'search-results' ? results : []).map(p => <motion.button layout key={p.id} className="s-result-button" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: .97 }} transition={GENTLE} whileTap={{ scale: .98 }} onClick={e => openPlace(p, e.currentTarget)} aria-label={`View ${p.name}`}>
             <Glass radius={28} className="s-result"><div className={`s-result-art${p.photo ? ' photo' : ''}`} style={{ background: p.color }}><img src={p.photo || asset(p.art)} alt="" /></div><div className="s-result-info"><h3>{p.name}</h3><p>{p.type} · {p.area}</p><span>{p.sound} · {p.light} light · {p.distance}</span>{p.id === 'foxy' && booking && <span>Booked · {booking.guests} guests · {booking.time}</span>}</div><span className="s-chevron">›</span></Glass>
