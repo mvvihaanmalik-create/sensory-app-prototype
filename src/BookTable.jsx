@@ -89,9 +89,9 @@ function StepWhen({ draft, set, refs, ctl }) {
   return (
     <div style={{ padding: '32px 24px 0', display: 'flex', flexDirection: 'column', gap: 44 }}>
       <motion.div ref={refs.guests} animate={ctl.guests}>
-        <Section icon="user" title="Guests" note={'Up to ' + MAX_GUESTS + ' per table'}>
+        <Section icon="user" title="Guests">
           <G r={30} style={{ padding: '8px 6px 8px 20px', display: 'flex', alignItems: 'center' }}>
-            <span style={{ ...t(15, 500), flex: '1 0 0' }}>Party size</span>
+            <span style={{ ...t(15, 500), flex: '1 0 0' }}>Up to {MAX_GUESTS} per table</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
               <CircleBtn label="Fewer guests" onClick={() => guests > 1 && changeGuests(guests - 1)}
                 style={{ opacity: !guests || guests <= 1 ? 0.4 : 1, pointerEvents: !guests || guests <= 1 ? 'none' : 'auto' }}>
@@ -295,9 +295,9 @@ function StepWhere({ draft, set, refs, ctl, view, setView, result, mode, onShowF
               <motion.div key={zone} className="abs" style={{ inset: 0 }} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.22 }}>
                 {ZONES[zone].marks.filter(m => m.kind !== 'tag' && !m.thin && (m.icon !== 'ac' || layer === 'temp') && (m.icon !== 'speakerHigh' || layer === 'sound')).map((m, i) => <Mark key={i} m={m} />)}
                 {ZONES[zone].tables.map(tb => <Table key={tb.id} tb={tb} marker={markers[tb.id]} state={stateOf(tb)} onClick={() => tap(tb)} />)}
-                <div role="status" className="abs" style={{ ...t(14, 500), bottom: 14, left: 20, right: 20, display: 'flex', justifyContent: 'center' }}>
-                  {legend ? <LayerKey values={Object.values(markers)} layer={layer} /> : 'Tap a table for options'}
-                </div>
+                {legend && <div role="status" className="abs" style={{ ...t(14, 500), bottom: 14, left: 20, right: 20, display: 'flex', justifyContent: 'center' }}>
+                  <LayerKey values={Object.values(markers)} layer={layer} />
+                </div>}
               </motion.div>
             </AnimatePresence>
           )}
@@ -354,15 +354,15 @@ function StepFor({ draft, set, goStep, existing, onCancelBooking }) {
         <motion.button whileTap={{ scale: 0.92 }} onClick={() => goStep(1)} style={{ height: 44, padding: '0 4px 0 8px', ...t(14, 500) }}>Edit</motion.button>
       }>
         <InfoList rows={[
-          { icon: 'cal', label: 'When', text: `${d.long} · ${draft.time}`, onClick: () => goStep(1) },
-          { iconNode: <Icon d={paths.users} size={24} fill={NAVY} />, label: 'Guests', text: `${draft.guests} ${draft.guests === 1 ? 'guest' : 'guests'}`, onClick: () => goStep(1) },
-          { icon: 'chair', iconSize: 24, label: 'Table', text: tableText, onClick: () => goStep(2) },
+          { icon: 'cal', text: `${d.long} · ${draft.time}`, onClick: () => goStep(1) },
+          { iconNode: <Icon d={paths.users} size={24} fill={NAVY} />, text: `${draft.guests} ${draft.guests === 1 ? 'guest' : 'guests'}`, onClick: () => goStep(1) },
+          { icon: 'chair', iconSize: 24, text: tableText, onClick: () => goStep(2) },
           ...(draft.comfort.length ? [{ iconNode: <Ph n="sliders-horizontal" size={24} fill={NAVY} />,
             label: 'Comfort requests', text: draft.comfort.join(' · '), onClick: () => goStep(2) }] : []),
         ]} />
       </Section>
 
-      <Section title="Booking for" note="From your profile" gap={12}>
+      <Section title="Booking for" gap={12}>
         <G r={28} style={{ padding: '6px 0', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
           <EditRow icon="user" label="Name" value={draft.name} onSave={(v) => set({ name: v })} />
           <div style={{ width: 352, height: 1, background: DIV }} />
@@ -370,7 +370,6 @@ function StepFor({ draft, set, goStep, existing, onCancelBooking }) {
           <div style={{ width: 352, height: 1, background: DIV }} />
           <EditRow icon="mail" label="Email" type="email" value={draft.email} onSave={(v) => set({ email: v })} />
         </G>
-        <p style={t(13, 400)}>Not you, or booking for someone else? Tap a detail to change it.</p>
       </Section>
 
       <G r={32} style={{ padding: '12px 12px 12px 20px', display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -484,12 +483,12 @@ export default function BookTable({ mode, onModes, dismissSheet, draft, setDraft
         top: -2, right: -2, minWidth: 19, lineHeight: '19px', borderRadius: 10 }}>{draft.comfort.length}</span>}
     </CircleBtn>
   );
-  const cta = step === 1 ? { label: 'Next · Where to sit', ok: ok1, go: () => go(2) }
-    : seating && !draft.table && !result.ranked.length ? { label: result.available ? 'Review requests' : 'Edit booking', ok: true, go: editRequests }
+  const cta = step === 1 ? { label: 'Choose a table', ok: ok1, go: () => go(2) }
+    : seating && !draft.table && !result.ranked.length ? { label: result.available ? 'Edit requests' : 'Edit booking', ok: true, go: editRequests }
     : seating && !draft.table && (!best || !result.personal) ? { label: best ? 'Compare tables' : 'See other areas', ok: true, go: () => setSheet('tables') }
     : seating && !draft.table && best && result.personal ? { label: 'Choose table ' + best.table.id, ok: true, go: () => selectTable(best.table, best.zone) }
     : seating && selected?.zone && selected.zone !== draft.zone ? { label: 'Return to table ' + selected.id, ok: true, go: () => selectTable(selected, selected.zone) }
-    : step === 2 ? { label: 'Next · Booking for', ok: ok2, go: () => go(3) }
+    : step === 2 ? { label: 'Review booking', ok: ok2, go: () => go(3) }
     : { label: 'Confirm booking', ok: ok2, go: confirm };
 
   return (
