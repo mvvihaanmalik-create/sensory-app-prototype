@@ -524,7 +524,8 @@ export default function BookTable({ fromMap, startSeated, initialLayer, mode, on
       </div>
       <AnimatePresence initial={false} custom={dir}>
         <motion.div key={step} ref={scroller} className="scroll" custom={dir}
-          style={{ overflowY: seating ? 'hidden' : 'auto' }}
+          style={{ overflowY: seating ? 'hidden' : 'auto',
+            maskImage: step === 3 ? `linear-gradient(black ${RESERVE_TOP - 56}px, transparent ${RESERVE_TOP}px)` : undefined }}
           variants={{ enter: (d) => ({ x: d * 120, opacity: 0 }), center: { x: 0, opacity: 1 }, exit: (d) => ({ x: d * -120, opacity: 0 }) }}
           initial="enter" animate="center" exit="exit" transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
           onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
@@ -566,6 +567,7 @@ export const TICKET_THEMES = {
 export const bookingWhen = (b) => `${b.dayLong.replace('Today, ', '').replace(/^(\w{3}) /, '$1, ')} · ${b.time}`;
 export function Ticket({ name = VENUE.name, when, guests, seat, held, theme = 'fern', motionProps, animatedArt = false, art, showArtText = true, nameTop = false }) {
   const th = TICKET_THEMES[theme];
+  const [area, tableName] = seat.split(' · ');
   const field = (x, label, value) => (
     <div className="abs" style={{ left: x, top: 338, display: 'flex', flexDirection: 'column', gap: 4 }}>
       <span style={t(12, 500, th.ink)}>{label}</span>
@@ -579,15 +581,15 @@ export function Ticket({ name = VENUE.name, when, guests, seat, held, theme = 'f
           {animatedArt && <TicketArtwork src={th.art} tone={theme} />}
           {showArtText && (th.big && !nameTop ? <>
             <span className="abs nowrap" style={{ left: 0, right: 0, top: 26, textAlign: 'center', ...t(11, 700, '#fcfcfb'), letterSpacing: '0.14em' }}>TABLE FOR {guests}</span>
-            <span className="abs nowrap" style={{ left: 41, top: 108, ...t(34, 600, '#fcfcfb'), letterSpacing: '-0.03em', lineHeight: '41px' }}>{name}</span>
-            <span className="abs nowrap" style={{ left: 90, top: 156, ...t(15, 500, '#fcfcfb') }}>{when}</span>
+            <span className="abs nowrap" style={{ left: 0, right: 0, textAlign: 'center', top: 108, ...t(34, 600, '#fcfcfb'), letterSpacing: '-0.03em', lineHeight: '41px' }}>{name}</span>
+            <span className="abs nowrap" style={{ left: 0, right: 0, textAlign: 'center', top: 156, ...t(15, 500, '#fcfcfb') }}>{when}</span>
           </> : <>
             <span className="abs nowrap" style={{ left: 14, top: 7, ...t(19, 600, '#fefeff'), lineHeight: '23px' }}>{name}</span>
             <span className="abs nowrap" style={{ left: 14, top: 30, ...t(13, 500, '#fefeff') }}>{when}</span>
           </>)}
         </div>
         <div className="abs" style={{ left: 24, right: 21, top: 318, height: 2, backgroundImage: `linear-gradient(90deg, ${th.perf} 5px, transparent 5px)`, backgroundSize: '10px 2px' }} />
-        {field(26, 'Seat', seat)}
+        {field(26, tableName ? area : 'Seat', tableName || seat)}
         {field(150, 'Party', guests)}
         {field(232, 'Held Until', held)}
         {BARS.map(([x, w]) => <div key={x} className="abs" style={{ left: x, top: 404, width: w, height: 44, background: th.bar }} />)}
