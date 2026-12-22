@@ -9,6 +9,7 @@ import Search from './Search.jsx';
 import Onboarding, { ONBOARDING_STEPS } from './Onboarding.jsx';
 import DiscoverLayer, { SCREEN_H, OPEN_SPRING, CLOSE_SPRING } from './Discover.jsx';
 import Venue from './Venue.jsx';
+import { DEMO_DATE } from './seatingData.js';
 import BookTable, { BookingConfirmed, emptyDraft, slotsFor, DATES } from './BookTable.jsx';
 import WriteReview from './WriteReview.jsx';
 import SenseReviews from './SenseReviews.jsx';
@@ -107,7 +108,7 @@ function ScreenLayer({ screen, children, dk }) {
 const MODE_VIEWS = ['modes', 'edit-study', 'edit-party', 'add-mode'];
 const HOME_VIEWS = [...PAGE_IDS, ...MODE_VIEWS, 'sort-sound', 'discover', 'explore-post', ...ONB_VIEWS];
 const VENUE_VIEWS = ['venue', 'venue-reviews', 'sense', 'review', 'book', 'book-2', 'book-3', 'confirmed'];
-const SAMPLE_DRAFT = { ...emptyDraft(), guests: 2, date: 0, time: '5:30 PM', zone: 'Patio', table: 4, comfort: ['Away from speakers'] };
+const SAMPLE_DRAFT = { ...emptyDraft(), guests: 2, date: DEMO_DATE, time: '5:30 PM', zone: 'Patio', table: 4, comfort: ['Away from speakers'] };
 const toBooking = (d) => ({ ...d, crowd: slotsFor(d.date, d.guests).find((s) => s.time === d.time).crowd, dayShort: DATES[d.date].short, dayLong: DATES[d.date].long });
 const flowOf = (id) => (id.startsWith('book') ? 'book' : ['review', 'confirmed'].includes(id) ? id : null);
 const SHEET_UP = { initial: { y: 956 }, animate: { y: 0 }, exit: { y: 956 } };

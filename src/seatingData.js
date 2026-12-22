@@ -2,16 +2,33 @@ import { unmet } from './seatingFit.js';
 
 // ---------- Data ----------
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const TODAY = new Date(2026, 10, 8); // Sun Nov 8
+// Treat the venue's civil date as a UTC calendar key, independent of the
+// visitor's device zone. All dinner slots are wall-clock times in Savannah.
+const clock = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric',
+  hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
+});
+function venueNow(now = new Date()) {
+  const parts = Object.fromEntries(clock.formatToParts(now).map(p => [p.type, Number(p.value)]));
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+}
+const day = 86400000;
+const initial = venueNow();
+const today = Math.floor(initial / day) * day;
+const lastService = new Date(today).getUTCDay() >= 5 ? 21 : 20.5;
+const first = initial >= today + lastService * 3600000 ? today + day : today;
+
 export const DATES = Array.from({ length: 30 }, (_, i) => {
-  const d = new Date(TODAY); d.setDate(TODAY.getDate() + i);
-  const dow = DOW[d.getDay()];
-  const mon = d.toLocaleString('en-US', { month: 'short' });
+  const key = first + i * day;
+  const d = new Date(key);
+  const dow = DOW[d.getUTCDay()], num = d.getUTCDate();
+  const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+  const full = `${dow} ${mon} ${num}`;
   return {
-    i, dow, num: d.getDate(), month: d.toLocaleString('en-US', { month: 'long' }),
-    label: i === 0 ? 'Today' : dow,
-    short: i === 0 ? 'Today' : `${dow} ${mon} ${d.getDate()}`,
-    long: `${i === 0 ? 'Today, ' : ''}${dow} ${mon} ${d.getDate()}`,
+    i, key, dow, num, month: d.toLocaleString('en-US', { month: 'long', timeZone: 'UTC' }),
+    label: key === today ? 'Today' : dow,
+    short: key === today ? 'Today' : full,
+    long: key === today ? 'Today, ' + full : full,
   };
 });
 export const MONTHS = [...new Set(DATES.map((d) => d.month))];
@@ -25,10 +42,12 @@ const CROWD = {
   Sat: ['Busy', 'Busy', 'Packed', null, 'Packed', 'Busy', 'Buzzing', 'Relaxed', 'Relaxed'],
 };
 export function slotsFor(dateIdx, guests) {
-  if (dateIdx == null) return TIMES.map((time) => ({ time, crowd: null, ok: false }));
+  if (!DATES[dateIdx]) return TIMES.map((time) => ({ time, crowd: null, ok: false }));
+  const now = venueNow();
   const row = CROWD[DATES[dateIdx].dow] || CROWD.Wk;
   return TIMES.map((time, i) => {
-    const crowd = guests > MAX_GUESTS ? null : row[i];
+    const elapsed = DATES[dateIdx].key + (17 * 60 + i * 30) * 60000 <= now;
+    const crowd = elapsed || guests > MAX_GUESTS ? null : row[i];
     return { time, crowd, ok: !!crowd };
   });
 }
@@ -96,9 +115,12 @@ export const ZONES = {
 };
 export const ZONE_NAMES = Object.keys(ZONES);
 export const findTable = (id) => { for (const z of ZONE_NAMES) { const tb = ZONES[z].tables.find((x) => x.id === id); if (tb) return { ...tb, zone: z }; } return null; };
+// Anchor the example occupancy pattern to the next 5:30 dinner, so the
+// portfolio deep link and sample tickets always open on an available table.
+export const DEMO_DATE = DATES.findIndex(d => d.key + 17.5 * 3600000 > initial);
 export const takenSet = (date, time) => {
   if (date == null || !time) return new Set();
-  const k = (date * 3 + TIMES.indexOf(time) * 2 + 1) % 4;
+  const k = ((date - DEMO_DATE) * 3 + TIMES.indexOf(time) * 2 + 1) % 4;
   const s = new Set();
   ZONE_NAMES.forEach((z) => ZONES[z].tables.forEach((tb, i) => { if ((i + k) % 4 === 0) s.add(tb.id); }));
   return s;

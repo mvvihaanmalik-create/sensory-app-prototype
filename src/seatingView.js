@@ -1,11 +1,31 @@
 import * as THREE from 'three';
 import { furnish } from './seatingModel.js';
 
-const home = { angle: -.36, pitch: .84, zoom: 1, x: 196, z: 230 };
+// Use the same plan units as the table hit targets. The room edges may bleed
+// under the glass controls, but every seat must be tappable at overview zoom.
+export function overview(plan, angle, pitch, width, height, inset = 0) {
+  const a = Math.sin(angle), b = Math.cos(angle);
+  const s = Math.sin(pitch), c = Math.cos(pitch);
+  const span = Math.abs(b) * 418 + Math.abs(a) * 478;
+  const depth = Math.abs(a) * 418 + Math.abs(b) * 478;
+  let scale = Math.min((width - 8) / span, (height - inset * 1.35) / (depth * s + 114 * c));
+  for (const tb of plan.tables) {
+    const x = tb.x + 14 + tb.w / 2 - 196, z = tb.y + 14 + tb.h / 2 - 230;
+    const dx = b * x - a * z;
+    const dy = (a * x + b * z) * s - ((tb.bar ? 49 : 39) - 42) * c;
+    scale = Math.min(scale, (width / 2 - 34) / Math.max(1, Math.abs(dx)),
+      (height / 2 - inset - 31) / Math.max(1, Math.abs(dy)));
+  }
+  return scale;
+}
+
 const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
 const center = tb => ({ x: tb.x + 14 + tb.w / 2, z: tb.y + 14 + tb.h / 2 });
 
-export function createView(host, plan, zone, accent, reduceMotion, onCamera, fallback) {
+export function createView(host, plan, zone, accent, reduceMotion, onCamera, fallback, twilight = 0) {
+  const angle = { Patio: -.21, 'Garden pond': -.25, Indoor: -.15, Bar: -.19 }[zone] ?? -.21;
+  const home = { angle, pitch: .78, zoom: 1, x: 196, z: 230 };
+  const inset = 68;
   const canvas = host.querySelector('canvas');
   const width = host.clientWidth, height = host.clientHeight;
   const context = canvas.getContext('webgl2', { antialias: true, alpha: true });
@@ -20,15 +40,18 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
   const camera = new THREE.OrthographicCamera(-width/2, width/2, height/2, -height/2, 1, 2400);
   const scene = new THREE.Scene();
   const model = furnish(plan, zone, accent);
-  const sun = new THREE.DirectionalLight('#fff1d8', 2.15);
+  // A soft change in the model's illumination, independent of the sensory scores.
+  const sun = new THREE.DirectionalLight(new THREE.Color('#fff1d8').lerp(new THREE.Color('#ffbe83'), twilight), 2.15 - twilight * .45);
   sun.target.position.set(196, 0, 230);
-  sun.position.set(-134, 640, 430);
+  sun.position.set(-134, 640 - 220 * twilight, 430);
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -330, right: 330, top: 330, bottom: -330, near: 20, far: 1350 });
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.normalBias = .8;
   sun.shadow.bias = -.0003;
-  scene.add(model.room, sun, sun.target, new THREE.HemisphereLight('#fffafa', '#efdae6', 1.79));
+  const sky = new THREE.HemisphereLight('#fffafa', '#efdae6', 1.79);
+  sky.color.lerp(new THREE.Color('#c6cbfb'), twilight);
+  scene.add(model.room, sun, sun.target, sky);
   const labels = [...host.querySelectorAll('[data-point]')].map(el => ({
     el, point: new THREE.Vector3(...el.dataset.point.split(',').map(Number))
   }));
@@ -36,11 +59,7 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
   let pose = { ...home }, frame, lastZoom, lastMoved, lastMax;
   function draw() {
     const { x, z, angle, pitch, zoom } = pose;
-    const a = Math.abs(Math.sin(angle)), b = Math.abs(Math.cos(angle));
-    // Fit the cutaway and tall back wall in the viewport at any angle.
-    const fit = Math.min((width - 15) / (b * 418 + a * 478),
-      (height - 12) / ((a * 418 + b * 478) * Math.sin(pitch) + 140 * Math.cos(pitch)));
-    camera.zoom = fit * zoom;
+    camera.zoom = overview(plan, angle, pitch, width, height, inset) * zoom;
     camera.position.set(x + 1000 * Math.sin(angle) * Math.cos(pitch),
       42 + 1000 * Math.sin(pitch), z + 1000 * Math.cos(angle) * Math.cos(pitch));
     camera.lookAt(x, 42, z);
@@ -53,7 +72,7 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
       const left = (projected.x + 1) * width / 2, top = (1 - projected.y) * height / 2;
       el.style.transform = 'translate(' + left + 'px,' + top + 'px) translate(-50%,-50%)';
       // Keep the full target, including its sensory badge, inside the viewport.
-      const clipped = left < 26 || top < 29 || left > width - 33 || top > height - 26;
+      const clipped = left < 26 || top < inset + 29 || left > width - 33 || top > height - inset - 26;
       el.style.visibility = clipped ? 'hidden' : '';
       if (!clipped) (el.dataset.table ? targets : fixtures).push({ el, left, top });
     }
@@ -98,8 +117,13 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
   function select(id, focus) {
     model.select(id);
     const tb = plan.tables.find(t => t.id === id);
-    if (focus && tb && (!reduceMotion || pose.zoom > 1)) move({ ...center(tb), zoom: Math.max(pose.zoom, 1.8) }, true);
-    else if (focus && !id) reset();
+    if (focus && tb && (!reduceMotion || pose.zoom > 1)) {
+      // Leave enough of the surrounding tables in frame to understand the choice.
+      const point = center(tb);
+      const zoom = Math.max(pose.zoom, 1.55);
+      const margin = Math.min(112, 175 / zoom);
+      move({ x: clamp(point.x, margin, 392 - margin), z: clamp(point.z, margin, 460 - margin), zoom }, true);
+    } else if (focus && !id) reset();
     else draw();
   }
   function pan(dx, dy) {

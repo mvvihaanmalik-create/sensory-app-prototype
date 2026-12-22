@@ -1,8 +1,10 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { markersFor, recommend, tableDetail, COMFORT_RULES } from '../src/seatingFit.js';
-import { ZONES, MAX_GUESTS, TIMES, ZONE_NAMES, findTable, nearbyTimes, filterAlternatives, slotsFor,
-  tableState, takenSet, validSelection, validSlot } from '../src/seatingData.js';
+// Sunday service fixture. Keep the existing sample availability checks stable.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-08T15:00:00Z') });
+const { ZONES, MAX_GUESTS, TIMES, ZONE_NAMES, findTable, nearbyTimes, filterAlternatives, slotsFor,
+  tableState, takenSet, validSelection, validSlot } = await import('../src/seatingData.js');
 
 const draft = { guests: 2, date: 0, time: '5:30 PM', zone: 'Patio', comfort: [] };
 const study = { sound: 'Quiet', light: { b: 'Bright' } };

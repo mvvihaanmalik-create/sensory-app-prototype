@@ -77,7 +77,7 @@ function StepWhen({ draft, set, refs, ctl }) {
     set({ date: i, time: keep ? time : null });
   };
   const onStrip = (e) => {
-    const idx = Math.min(DATES.length - 1, Math.round(e.currentTarget.scrollLeft / 88));
+    const idx = Math.max(0, Math.min(DATES.length - 1, Math.round(e.currentTarget.scrollLeft / 88)));
     if (DATES[idx].month !== month) setMonth(DATES[idx].month);
   };
   const jumpMonth = (m) => {
@@ -142,7 +142,7 @@ function StepWhen({ draft, set, refs, ctl }) {
             {DATES.map((x) => {
               const on = date === x.i;
               return (
-                <G key={x.i} as="button" r={24} on={on} onClick={() => pickDate(x.i)} whileTap={{ scale: 0.94 }} transition={TAP}
+                <G key={x.i} as="button" aria-label={x.long} r={24} on={on} onClick={() => pickDate(x.i)} whileTap={{ scale: 0.94 }} transition={TAP}
                   aria-pressed={on}
                   style={{ width: 76, height: 88, flex: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, transition: 'background-color .2s, border-color .2s',
                     ...(on ? { borderColor: NAVY, background: NAVY, boxShadow: '0 10px 22px rgba(94,90,126,0.28)' } : null) }}>
@@ -287,6 +287,7 @@ function StepWhere({ draft, set, refs, ctl, view, setView, result, mode, onShowF
           {(view === '3D' || loadedRoom === zone) && (
             <div className="abs" inert={view === '3D' ? undefined : ''} aria-hidden={view !== '3D'} style={{ inset: 0, opacity: view === '3D' ? 1 : 0, pointerEvents: view === '3D' ? 'auto' : 'none' }}>
               <Seating3D key={zone} plan={ZONES[zone]} zone={zone} table={table} stateOf={stateOf}
+                twilight={Math.max(0, TIMES.indexOf(time) - 1) / (TIMES.length - 2)}
                 active={view === '3D'} tap={tap} fallback={fallback} markers={markers} layer={layer} />
             </div>
           )}
@@ -400,6 +401,14 @@ function StepFor({ draft, set, goStep, existing, onCancelBooking }) {
 
 // ---------- The flow ----------
 export default function BookTable({ mode, onModes, dismissSheet, draft, setDraft, step, setStep, onClose, onBooked, existing, onCancelBooking }) {
+  // Refresh expired slots while the booking sheet is open or resumed.
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const refresh = () => setMinute(value => value + 1);
+    const timer = setInterval(refresh, 60000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, []);
   const [scrolled, setScrolled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState('3D');
@@ -449,6 +458,7 @@ export default function BookTable({ mode, onModes, dismissSheet, draft, setDraft
     const tb = findTable(draft.table);
     pending.current = setTimeout(() => {
       setBusy(false);
+      if (!validSelection(draft)) { go(1); return; }
       onBooked({ ...draft, zone: tb.zone, crowd: slotsFor(draft.date, draft.guests).find((s) => s.time === draft.time)?.crowd, dayShort: d.short, dayLong: d.long });
     }, 900);
   };

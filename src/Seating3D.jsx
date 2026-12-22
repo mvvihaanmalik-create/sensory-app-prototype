@@ -21,12 +21,12 @@ export function ViewSwitch({ value, onChange }) {
 }
 
 // Soften the edge of the cutaway on zoom, without fading table labels.
-const viewportMask = 'linear-gradient(transparent, #000 15px, #000 calc(100% - 15px), transparent)';
+const viewportMask = 'linear-gradient(transparent 44px, #000 84px, #000 calc(100% - 76px), transparent calc(100% - 40px))';
 const centered = { display: 'flex', alignItems: 'center', justifyContent: 'center' };
 const pin = { ...centered, position: 'absolute', left: 0, top: 0, width: 44, height: 44, borderRadius: 22 };
 const control = { ...centered, width: 44, height: 44, borderRadius: 22 };
 
-export function Seating3D({ plan, zone, table, stateOf, tap, fallback, active, layer, markers }) {
+export function Seating3D({ plan, zone, table, twilight, stateOf, tap, fallback, active, layer, markers }) {
   const host = useRef(null);
   const view = useRef(null);
   const [{ zoomed, moved, maxZoom }, setCamera] = useState({ zoomed: false, moved: false });
@@ -41,7 +41,7 @@ export function Seating3D({ plan, zone, table, stateOf, tap, fallback, active, l
     let live = true;
     import('./seatingView.js').then(({ createView }) => {
       if (!live) return;
-      view.current = createView(host.current, plan, zone, NAVY, reduce, setCamera, fallback);
+      view.current = createView(host.current, plan, zone, NAVY, reduce, setCamera, fallback, twilight);
       setReady(true);
     }).catch(() => { if (live) fallback(); });
     return () => {
@@ -51,26 +51,34 @@ export function Seating3D({ plan, zone, table, stateOf, tap, fallback, active, l
       view.current?.dispose();
       view.current = null;
     };
-  }, [plan, zone, reduce, fallback, enabled]);
+  }, [plan, zone, reduce, fallback, enabled, twilight]);
   useEffect(() => {
     if (!active || !ready || !view.current) return;
     const colors = Object.fromEntries(Object.entries(markers).map(([k, v]) => [k, v.color]));
     const key = JSON.stringify(colors);
     const before = last.current;
     if (before?.key !== key) view.current.paint(colors, table);
-    if (before && before.table !== table) view.current.select(table, true);
+    if (before?.table !== table && (before || plan.tables.some(tb => tb.id === table))) {
+      view.current.select(table, true);
+    }
     last.current = { key, table };
-  }, [ready, markers, table, active]);
+  }, [ready, markers, table, active, plan]);
 
   return (
     <>
+      <div className="abs" aria-hidden="true" style={{ inset: 0, pointerEvents: 'none',
+        background: zone === 'Garden pond' || zone === 'Patio'
+          ? 'radial-gradient(ellipse at 76% 30%, #fbf2db, transparent 62%), linear-gradient(145deg, #e4ebdf, #f7f5f1 52%, #e4eee6)'
+          : 'radial-gradient(ellipse at 24% 30%, #ffecd5, transparent 62%), linear-gradient(145deg, #f7f5f1, #f3e8df 58%, #e8e4ea)' }} />
+      <div className="abs" aria-hidden="true" style={{ inset: 0, pointerEvents: 'none', opacity: twilight,
+        background: 'linear-gradient(155deg, #dfdcea, #f3e3dd 56%, #d9d9e8)' }} />
       <div ref={host} className="abs" role="group" tabIndex={0}
         aria-label={zone + ' seating. Arrow keys rotate or pan, plus and minus zoom, Home resets.'}
-        style={{ inset: '78px 0 68px', touchAction: 'none', cursor: 'grab', overflow: 'hidden',
+        style={{ inset: 0, touchAction: 'none', cursor: 'grab', overflow: 'hidden',
           userSelect: 'none', visibility: ready ? 'visible' : 'hidden' }}>
         <canvas aria-hidden="true" style={{ width: '100%', height: '100%', display: 'block',
           maskImage: viewportMask, WebkitMaskImage: viewportMask,
-          filter: 'drop-shadow(0 8px 9px rgba(42,38,80,.14))' }} />
+          filter: 'drop-shadow(0 9px 8px rgba(42,38,80,.2))' }} />
         {plan.marks.filter(m => m.kind === 'icon').map(m => (
           <div key={m.icon} data-point={[m.x + 24, 44, m.y + 24]}
             style={{ ...pin, pointerEvents: 'none', flexDirection: 'column', gap: 2,
