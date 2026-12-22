@@ -337,6 +337,12 @@ export default function MapScreen({ places, onTables, command, onOpenVenue, onOp
 
   // ---- map pan and zoom: drag to pan, pinch / wheel / double tap to zoom ----
   const city = places.city;
+  // Warm the optional 3D bundle only where the sample interior is available.
+  useEffect(()=>{
+    if (city || navigator.connection?.saveData) return;
+    const timer = setTimeout(()=>{ import('./seatingView.js').catch(()=>{}); }, 550);
+    return ()=>clearTimeout(timer);
+  },[city]);
   const center = city && mercPx(city.lat,city.lon);
   const origin = city ? [center[0]-220,center[1]-478] : ORIGIN;
   // Fit the nearest results inside the space between the filters and list.

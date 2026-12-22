@@ -45,9 +45,28 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
   const skyColor = new THREE.Color('#bbdfed').lerp(new THREE.Color('#857ca7'), twilight);
   const haze = new THREE.Fog(new THREE.Color('#fcebd2').lerp(new THREE.Color('#eead97'), twilight), 220, 930);
   let seat = null;
+  // Keep the previous projection for the short dissolve between opposite
+  // viewpoints. A straight camera flight would pass through the place settings.
+  let ghost;
+  function dissolve() {
+    ghost?.remove();
+    const previous = document.createElement('canvas');
+    previous.width = canvas.width;
+    previous.height = canvas.height;
+    const ctx = previous.getContext('2d');
+    if (!ctx) return;
+    renderer.render(scene, seat ? eye : camera);
+    ctx.drawImage(canvas, 0, 0);
+    Object.assign(previous.style, { position:'absolute', inset:'0', width:'100%', height:'100%', pointerEvents:'none' });
+    previous.setAttribute('aria-hidden', 'true');
+    canvas.after(previous);
+    ghost = previous;
+    const fade = previous.animate([{opacity:1},{opacity:0}], {duration:310,easing:'ease-in-out',fill:'forwards'});
+    fade.onfinish = fade.oncancel = () => previous.remove();
+  }
   const look = (dx,dy,factor=1) => {
-    seat.yaw += dx * .006;
-    seat.pitch = clamp(seat.pitch + dy * .005, -1.1, .75);
+    seat.yaw += dx * .005 * eye.fov / 82;
+    seat.pitch = clamp(seat.pitch + dy * .004 * eye.fov / 82, -1.1, .75);
     eye.fov = clamp(eye.fov / factor, 42, 94);
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(draw);
@@ -57,17 +76,28 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
     const next = tb && index != null ? chairs(tb)[index] : null;
     if (!next && !seat) return;
     cancelAnimationFrame(frame);
-    seat = next ? {...next,start:next.yaw} : null;
+    const adjacent = seat && next && seat.sign === next.sign && seat.table === id;
+    const start = seat;
+    if (!reduceMotion && !adjacent && canvas.animate) dissolve();
+    seat = next ? {...next,table:id,start:next.yaw} : null;
     eye.fov = 82;
     scene.background = seat ? skyColor : null;
     scene.fog = seat ? haze : null;
     model.seated(!!seat);
-    draw();
-    if (!reduceMotion && canvas.animate) {
-      canvas.getAnimations().forEach(animation=>animation.cancel());
-      canvas.animate([{opacity:.55,transform:'scale(1.04)'},{opacity:1,transform:'scale(1)'}],
-        {duration:280,easing:'cubic-bezier(.22,1,.36,1)'});
-    }
+    if (adjacent && !reduceMotion) {
+      const then = performance.now();
+      const angle = Math.atan2(Math.sin(next.yaw-start.yaw), Math.cos(next.yaw-start.yaw));
+      const slide = now => {
+        const t = clamp((now-then)/480, 0, 1);
+        const u = t*t*(3-2*t);
+        seat.x = start.x + (next.x-start.x)*u;
+        seat.yaw = start.yaw + angle*u;
+        seat.pitch = start.pitch + (next.pitch-start.pitch)*u;
+        draw();
+        if (t < 1) frame = requestAnimationFrame(slide);
+      };
+      slide(then);
+    } else draw();
   }
   // A soft change in the model's illumination, independent of the sensory scores.
   const sun = new THREE.DirectionalLight(new THREE.Color('#fff1d8').lerp(new THREE.Color('#ffbe83'), twilight), 2.15 - twilight * .45);
@@ -139,8 +169,8 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
     if (end.zoom === 1) { end.x = home.x; end.z = home.z; }
     const then = performance.now();
     function tick(now) {
-      const t = Math.min(1, (now - then) / 360);
-      const amount = 1 - (1 - t) ** 3;
+      const t = clamp((now - then) / 460, 0, 1);
+      const amount = t * t * (3 - 2 * t);
       pose = { ...end };
       for (const key in end) pose[key] = start[key] + (end[key] - start[key]) * amount;
       draw();
@@ -152,7 +182,7 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
   const reset = () => move({ ...home, angle: home.angle + 2 * Math.PI * Math.round((pose.angle - home.angle) / (2 * Math.PI)) }, true);
   function select(id, focus) {
     model.select(id);
-    if (seat) model.seated(true);
+    if (seat) { model.seated(true); draw(); return; }
     const tb = plan.tables.find(t => t.id === id);
     if (focus && tb && (!reduceMotion || pose.zoom > 1)) {
       // Leave enough of the surrounding tables in frame to understand the choice.
@@ -208,7 +238,7 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
       zoom(current.distance / previous.distance, current, dx, dy);
     } else if (seat) look(dx,dy);
     else if (drag === 'pan') move(pan(dx, dy));
-    else if (drag === 'orbit') move({ angle: pose.angle - dx * .011, pitch: pose.pitch + dy * .005 });
+    else if (drag === 'orbit') move({ angle: pose.angle - dx * .008, pitch: pose.pitch + dy * .005 });
     previous = current;
   }
   function up(e) {
@@ -267,6 +297,7 @@ export function createView(host, plan, zone, accent, reduceMotion, onCamera, fal
   }
   canvas.addEventListener('webglcontextlost', fallback, { signal: events.signal });
   function dispose() {
+    ghost?.remove();
     events.abort();
     cancelAnimationFrame(frame);
     model.dispose();

@@ -14,6 +14,7 @@ export function furnish(plan, zone, accent, twilight) {
   const room = new THREE.Group();
   const geometries = {
     box: new THREE.BoxGeometry(),
+    handle: new THREE.TorusGeometry(.37,.11,8,24),
     soft: new RoundedBoxGeometry(1, 1, 1, 2, 0.16),
     cylinder: new THREE.CylinderGeometry(0.5, 0.5, 1, 24),
     pot: new THREE.CylinderGeometry(0.5, 0.35, 1, 16),
@@ -110,14 +111,27 @@ export function furnish(plan, zone, accent, twilight) {
       part('pot', cx, y + 5, cz, 5.4, 4.5, 5.4, '#99bfb0');
       round(cx, y + 7.3, cz, 5.5, .42, 5.5, porcelain);
       round(cx, y + 7.54, cz, 4.7, .1, 4.7, '#744431');
-      oval(cx + 2.7, y + 5.3, cz, 2.8, 2.7, 1.2, '#99bfb0');
+      part('handle', cx + 2.65, y + 5.25, cz, 3.7, 3.65, 3, '#99bfb0');
+      // Fine crema ring and individual milk leaves, just above the coffee.
+      round(cx, y + 7.60, cz, 4.5, .03, 4.5, '#c58b57');
+      round(cx, y + 7.63, cz, 4.05, .03, 4.05, '#97603c');
+      for (const k of [-1,1]) for (let j=0; j<3; j++) {
+        oval(cx+k*.55, y+7.66, cz+sign*(j*.6-.66), 1.6-j*.24, .04, .45, porcelain, k*sign*.44);
+      }
     }
     // Small bud vase and individual stems.
     const vx = x - width / 2 + 9;
     oval(vx, y + 6, z, 7, 9, 7, porcelain);
+    round(vx, y + 10, z, 2.9, 3.5, 2.9, porcelain);
+    for(const k of [-1,1]) oval(vx+k*2,y+12,z-.6,4.6,1.4,2.2,'#679164',0,0,k*.55);
     for (let i = -1; i <= 1; i++) {
       round(vx + i, y + 12, z, .7, 8, .7, '#5e8553', 0, 0, -i * .35);
-      oval(vx + i * 3, y + 16 - Math.abs(i), z, 4, 4, 4, i ? '#ee9076' : '#ffcf77');
+      const bx=vx+i*3, by=y+16-Math.abs(i);
+      for(let j=0;j<6;j++){
+        const a=j*tau/6;
+        oval(bx+Math.cos(a)*1.26,by+Math.sin(a)*1.26,z,1.6,1.6,2.2,i?'#ee9176':'#fff3cf');
+      }
+      oval(bx,by,z,1.6,1.6,2.7,'#edab45');
     }
   }
 
@@ -322,7 +336,7 @@ export function furnish(plan, zone, accent, twilight) {
   }
   const oakMap = new THREE.CanvasTexture(grain);
   oakMap.colorSpace = THREE.SRGBColorSpace;
-  const finish = new THREE.MeshLambertMaterial({ map:oakMap });
+  const finish = new THREE.MeshStandardMaterial({ map:oakMap, roughness:.69 });
   const top = new THREE.PlaneGeometry(1,1);
   const surfaces = new THREE.InstancedMesh(top,finish,plan.tables.length);
   const face = new THREE.Object3D();

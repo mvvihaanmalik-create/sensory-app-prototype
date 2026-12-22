@@ -31,6 +31,12 @@ export function Seating3D({ plan, zone, table, twilight, seat, setSeat, stateOf,
   const view = useRef(null);
   const [{ zoomed, moved, maxZoom }, setCamera] = useState({ zoomed: false, moved: false });
   const [ready, setReady] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (ready || !active) { setWaiting(false); return; }
+    const delay = setTimeout(()=>setWaiting(true), 400);
+    return () => clearTimeout(delay);
+  }, [ready, active]);
   const preference = useReducedMotion();
   const reduce = useContext(MotionConfigContext).reducedMotion === 'always' || preference;
   const sense = layer && layer !== 'fit';
@@ -82,7 +88,8 @@ export function Seating3D({ plan, zone, table, twilight, seat, setSeat, stateOf,
       <div ref={host} className="abs" role="group" tabIndex={0}
         aria-label={seated ? 'Table ' + table + ', seat ' + (seat+1) + '. Drag or use arrow keys to look around.' : zone + ' seating. Arrow keys rotate or pan, plus and minus zoom, Home resets.'}
         style={{ inset: 0, touchAction: 'none', cursor: 'grab', overflow: 'hidden',
-          userSelect: 'none', visibility: ready ? 'visible' : 'hidden' }}>
+          userSelect: 'none', visibility: ready ? 'visible' : 'hidden',
+          opacity: ready ? 1 : 0, transition: reduce ? 'none' : 'opacity .24s ease-out' }}>
         <canvas aria-hidden="true" style={{ width: '100%', height: '100%', display: 'block',
           maskImage: seated ? 'none' : viewportMask, WebkitMaskImage: seated ? 'none' : viewportMask,
           filter: 'drop-shadow(0 9px 8px rgba(42,38,80,.2))' }} />
@@ -126,7 +133,7 @@ export function Seating3D({ plan, zone, table, twilight, seat, setSeat, stateOf,
         })}
         </div>
       </div>
-      {!ready && <span role="status" className="abs" style={{ ...centered, ...t(14, 500), inset: 0, pointerEvents: 'none' }}>Loading {zone}…</span>}
+      {waiting && !ready && <span role="status" className="abs" style={{ ...centered, ...t(14, 500), inset: 0, pointerEvents: 'none' }}>Loading {zone}…</span>}
       {ready && seated ? (
         <div className="abs" style={{ ...centered, top: 16, left:16, right:16, justifyContent:'space-between' }}>
           <G as="button" r={22} on whileTap={{scale:.96}} transition={TAP}

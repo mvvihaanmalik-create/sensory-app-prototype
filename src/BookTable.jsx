@@ -413,6 +413,9 @@ export default function BookTable({ fromMap, startSeated, initialLayer, mode, on
   const [scrolled, setScrolled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState('3D');
+  useEffect(()=>{
+    if (step === 1 && !navigator.connection?.saveData) import('./seatingView.js').catch(()=>{});
+  }, [step]);
   const [layer, setLayer] = useState(initialLayer || 'fit');
   const [seat, setSeat] = useState(startSeated ? 0 : null);
   useEffect(()=>{ if (step !== 2 || findTable(draft.table)?.zone !== draft.zone) setSeat(null); },
